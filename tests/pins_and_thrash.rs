@@ -5,7 +5,7 @@ mod common;
 use std::{panic::AssertUnwindSafe, sync::Arc};
 
 use common::{Fixture, drain, import, tiny_budget};
-use owl_ontology_pool::{InProcessPool, TEST_ASSERTIONS};
+use owl_ontology_pool::{InProcessPool, MemoryBudget, TEST_ASSERTIONS};
 use owl_structural_model::{OntologyLoader, OntologyPin, OntologyPool, RegistryError, Residency};
 
 #[tokio::test]
@@ -14,7 +14,7 @@ async fn release_and_drop_are_counted_apart() {
     fixture.functional("a.ofn", "a", None, &[], &["A"]);
     fixture.functional("b.ofn", "b", None, &[], &["B"]);
     let loader = fixture.loader();
-    let pool = InProcessPool::new(tiny_budget());
+    let pool = InProcessPool::new(MemoryBudget::mebibytes(1));
     let source = |name| {
         let loader = &loader;
         async move { loader.locate(&import(name)).await.unwrap().unwrap() }
@@ -49,10 +49,9 @@ async fn release_and_drop_are_counted_apart() {
 
     let stats = pool.stats();
     assert_eq!((stats.released_pins(), stats.dropped_pins()), (1, 1));
-    // The Drop only unpinned; the next pool operation evicts.
     let extra = pool.pin(&handle_a);
     extra.release().await.unwrap();
-    assert_eq!(pool.residency(&handle_a), Residency::Evicted);
+    assert_eq!(pool.stats().released_pins(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]

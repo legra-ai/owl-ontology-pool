@@ -1,92 +1,110 @@
-//! Reads: stream resident axioms, loading them on demand.
+//! Reads: stream resident axioms, or decode them as the consumer pulls.
 
 use std::time::Instant;
 
-use owl_structural_model::{OntologyHandle, OntologyLoader, RegistryResult};
+use owl_structural_model::{OntologyHandle, OntologyLoader, RegistryError, RegistryResult};
 
 use super::{
-    ApproxBytes, InProcessPool, PoolAxioms,
-    declarations::{ScopeDeclarations, ScopeSignature},
-    decode::Decoded,
+    ApproxBytes, InProcessPool, PoolAxioms, ScopeDeclarations, filling::Filling, key::DecodingKey,
     state::LoadKind,
 };
 use crate::DocumentDigest;
 
 impl InProcessPool {
-    /// Stream the axioms behind `handle`, decoding them through `loader`
-    /// under `declarations` when they are not resident under that scope.
-    /// One load runs per content at a time.
+    /// Stream the axioms behind `handle` decoded under `declarations`: the
+    /// resident copy under that key, or a fresh decoding through `loader`.
     pub(super) async fn stream_axioms<'p, L: OntologyLoader>(
         &'p self,
         loader: &'p L,
         handle: &'p OntologyHandle<DocumentDigest>,
         declarations: ScopeDeclarations,
     ) -> RegistryResult<PoolAxioms<'p, L::Error>, L::Error, DocumentDigest> {
-        let scope = declarations.signature();
-        if let Some(stream) = self.resident_stream(handle, scope) {
+        let key = DecodingKey::new(
+            *handle.content(),
+            handle.source().syntax(),
+            declarations.identity(),
+        );
+        if let Some(stream) = self.resident_stream(handle, key) {
             return Ok(stream);
         }
-        let gate = self
-            .shared()
-            .lock()
-            .entry(*handle.content(), handle.id())
-            .gate();
-        let _loading = gate.lock().await;
-        if let Some(stream) = self.resident_stream(handle, scope) {
-            return Ok(stream);
-        }
-        self.load(loader, handle, declarations).await
+        let started = Instant::now();
+        Self::verify(loader, handle).await?;
+        let (kind, keep) = self.start_decoding(handle, key)?;
+        let (_, axioms) = loader
+            .open(handle.source(), declarations)
+            .await
+            .map_err(RegistryError::Source)?
+            .into_parts();
+        let shared = std::sync::Arc::clone(self.shared());
+        let id = handle.id().clone();
+        let filling = Filling::new(axioms, shared, (key, id), kind, keep, started);
+        Ok(PoolAxioms::decoding(filling))
     }
 
-    /// A stream over the resident axioms, if they are resident under
-    /// `scope`.
+    /// Fail with [`RegistryError::ContentChanged`] before decoding if the
+    /// source's bytes are no longer the stub's.
+    async fn verify<L: OntologyLoader>(
+        loader: &L,
+        handle: &OntologyHandle<DocumentDigest>,
+    ) -> RegistryResult<(), L::Error, DocumentDigest> {
+        let source = handle.source();
+        let fingerprint = loader
+            .fingerprint(source)
+            .await
+            .map_err(RegistryError::Source)?;
+        let found = DocumentDigest::of_source(&fingerprint, source);
+        if found == *handle.content() {
+            return Ok(());
+        }
+        Err(RegistryError::ContentChanged {
+            source_doc: Box::new(source.clone()),
+            expected: *handle.content(),
+            found,
+        })
+    }
+
+    /// Count the decoding: the first of a key is a load, every later one
+    /// (resident-to-be or streamed through) a reload watched for thrashing,
+    /// judged against the last measured load time. Also tells whether a
+    /// copy may be kept.
+    fn start_decoding<E>(
+        &self,
+        handle: &OntologyHandle<DocumentDigest>,
+        key: DecodingKey,
+    ) -> RegistryResult<(LoadKind, bool), E, DocumentDigest> {
+        let mut state = self.shared().lock();
+        let decoding = state.decoding(key, handle.id());
+        let keep = !decoding.is_oversized();
+        let (kind, thrash) = if decoding.loads() == 0 {
+            (LoadKind::Load, None)
+        } else {
+            let monitor = decoding.monitor_mut();
+            let took = monitor.load_time();
+            (
+                LoadKind::Reload,
+                monitor.record_reload(Instant::now(), took),
+            )
+        };
+        state.count(key, handle.id(), kind);
+        drop(state);
+        match thrash {
+            Some(report) => Err(report.raise(handle.id(), key.content)),
+            None => Ok((kind, keep)),
+        }
+    }
+
+    /// A stream over the resident copy under `key`, if there is one.
     fn resident_stream<E>(
         &self,
         handle: &OntologyHandle<DocumentDigest>,
-        scope: ScopeSignature,
+        key: DecodingKey,
     ) -> Option<PoolAxioms<'_, E>> {
         let mut state = self.shared().lock();
-        let entry = state.entry(*handle.content(), handle.id());
-        let axioms = entry.axioms_under(scope)?.clone();
-        let stream = PoolAxioms::new(axioms, entry.streams());
+        let decoding = state.decoding(key, handle.id());
+        let axioms = decoding.axioms()?.clone();
+        let stream = PoolAxioms::resident(axioms, decoding.streams());
         let budget = self.shared().budget();
         state.enforce(budget, ApproxBytes::ZERO);
         Some(stream)
-    }
-
-    /// Decode and install; the first decode of a content is a load, every
-    /// later one a reload watched for thrashing.
-    async fn load<'p, L: OntologyLoader>(
-        &'p self,
-        loader: &'p L,
-        handle: &'p OntologyHandle<DocumentDigest>,
-        declarations: ScopeDeclarations,
-    ) -> RegistryResult<PoolAxioms<'p, L::Error>, L::Error, DocumentDigest> {
-        let content = *handle.content();
-        let id = handle.id();
-        let decoded = Decoded::load(loader, handle, declarations).await?;
-        let took = decoded.took();
-        let shared = self.shared();
-        let mut state = shared.lock();
-        let entry = state.entry(content, id);
-        let (kind, thrash) = if entry.loads() == 0 {
-            (LoadKind::Load, None)
-        } else {
-            let thrash = entry.monitor_mut().record_reload(Instant::now(), took);
-            (LoadKind::Reload, thrash)
-        };
-        if kind == LoadKind::Load {
-            entry.monitor_mut().record_load(took);
-        }
-        state.install(content, id, decoded, kind, shared.budget());
-        let entry = state.entry(content, id);
-        let stream = entry
-            .axioms()
-            .map(|axioms| PoolAxioms::new(axioms.clone(), entry.streams()));
-        drop(state);
-        if let Some(report) = thrash {
-            return Err(report.raise(id, content));
-        }
-        Ok(stream.expect("axioms installed under the same lock are resident"))
     }
 }

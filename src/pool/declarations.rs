@@ -9,15 +9,21 @@ use owl_structural_model::{
 
 use crate::DocumentDigest;
 
-/// Identifies the scope a document was decoded under: the sorted content
-/// identities of its stubs. Equal signatures give equal declarations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct ScopeSignature([u8; 32]);
+/// The identity of a declaration context: a BLAKE3 digest over the sorted,
+/// deduplicated content identities (themselves derived from the source
+/// fingerprints) of its scope's stubs.
+///
+/// Stubs' facts are fixed by their content, so equal identities answer
+/// every lookup alike, and a context-sensitive document decoded under equal
+/// identities yields identical axioms. The order is the byte order of the
+/// digest: total and the same on every machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ContextIdentity([u8; 32]);
 
-impl ScopeSignature {
+impl ContextIdentity {
     const DOMAIN: &'static [u8] = b"owl-ontology-pool/declaration-scope/v1\0";
 
-    fn of(mut contents: Vec<DocumentDigest>) -> Self {
+    pub(super) fn of(mut contents: Vec<DocumentDigest>) -> Self {
         contents.sort_unstable();
         contents.dedup();
         let mut hasher = blake3::Hasher::new();
@@ -26,6 +32,12 @@ impl ScopeSignature {
             hasher.update(content.as_bytes());
         }
         Self(*hasher.finalize().as_bytes())
+    }
+
+    /// The 32 digest bytes.
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
     }
 }
 
@@ -40,20 +52,22 @@ impl ScopeSignature {
 pub struct ScopeDeclarations {
     // bounded: one shared facts table per ontology of one imports closure.
     facts: Arc<[Arc<DeclarationFacts>]>,
-    signature: ScopeSignature,
+    identity: ContextIdentity,
 }
 
 impl ScopeDeclarations {
     pub(super) fn new(scope: Vec<(DocumentDigest, Arc<DeclarationFacts>)>) -> Self {
-        let signature = ScopeSignature::of(scope.iter().map(|(content, _)| *content).collect());
+        let identity = ContextIdentity::of(scope.iter().map(|(content, _)| *content).collect());
         Self {
             facts: scope.into_iter().map(|(_, facts)| facts).collect(),
-            signature,
+            identity,
         }
     }
 
-    pub(super) fn signature(&self) -> ScopeSignature {
-        self.signature
+    /// The identity of this context.
+    #[must_use]
+    pub fn identity(&self) -> ContextIdentity {
+        self.identity
     }
 
     /// The union of the kinds every stub of the scope declares.

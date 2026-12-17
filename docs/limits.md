@@ -45,10 +45,9 @@ permalink: /limits/
   document with `LoaderError::PendingDeclarationLookup`. Adopting
   `owl-rdf-mapping` 0.0.22 (`DocumentReader`, `Send` futures, a caller
   declaration lookup) removes this restriction.
-- **One decoding per content at a time.** Decoded RDF axioms depend on the
-  declaration scope. The pool keeps one decoding per content and decodes
-  again when a reader with a different scope (another registry that pinned
-  other import versions) asks; two such registries alternating on one
-  document reload it each time and may be stopped as thrashing.
-- **A single ontology larger than the budget** is held while it is read, so
-  the peak can exceed the budget by that ontology's size.
+- **Concurrent first reads decode twice.** Two readers of the same
+  non-resident ontology each decode it from the file; the copy that
+  finishes last is kept.
+- **A first read briefly holds up to one budget's worth of axioms** in a
+  copy that is not yet counted as resident, while it finds out whether the
+  ontology fits.

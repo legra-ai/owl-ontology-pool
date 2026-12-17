@@ -13,8 +13,8 @@ pub use loader::{
     RefusalTally,
 };
 pub use pool::{
-    ApproxBytes, ContentReport, InProcessPool, MemoryBudget, PoolAxioms, PoolPin, PoolStats,
-    ScopeDeclarations, ThrashPolicy,
+    ApproxBytes, ContentReport, ContextIdentity, InProcessPool, MemoryBudget, PoolAxioms, PoolPin,
+    PoolStats, ScopeDeclarations, ThrashPolicy,
 };
 pub use registry::{SessionRegistry, SessionRegistryBuilder, VersionPin};
 

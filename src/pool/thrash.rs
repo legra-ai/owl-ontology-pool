@@ -68,6 +68,11 @@ impl ThrashMonitor {
 
     /// Remember a reload that ended at `now` and decide whether the pool is
     /// thrashing on this content.
+    /// The most recent measured load time.
+    pub(super) fn load_time(&self) -> Duration {
+        self.load_time
+    }
+
     pub(super) fn record_reload(&mut self, now: Instant, took: Duration) -> Option<ThrashReport> {
         self.load_time = took;
         let window = ThrashPolicy::window(took);
