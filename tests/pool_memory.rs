@@ -3,6 +3,7 @@
 mod common;
 
 use common::{Fixture, drain, import, tiny_budget};
+
 use owl_ontology_pool::{InProcessPool, MemoryBudget};
 use owl_structural_model::{OntologyPin, OntologyPool, OntologyRegistry, RegistryError, Residency};
 
@@ -54,13 +55,30 @@ async fn two_registries_share_one_copy_per_content() {
     assert_eq!(stats.dropped_pins(), 0);
 }
 
+/// A budget that holds the largest decoded ontology of `root`'s closure in
+/// `fixture`, measured with a generous pool.
+async fn largest_ontology_budget(fixture: &Fixture, root: &str) -> MemoryBudget {
+    let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
+    let registry = fixture.registry(&pool);
+    for handle in handles(&registry.resolve(&import(root)).await.unwrap()) {
+        drain(registry.axioms(&handle).await.unwrap()).await;
+    }
+    let largest = pool
+        .contents()
+        .iter()
+        .map(|c| c.size().get())
+        .max()
+        .unwrap();
+    MemoryBudget::bytes(largest)
+}
+
 #[tokio::test]
 async fn evicted_ontologies_reload_once_in_dependency_order() {
     let fixture = Fixture::new();
     fixture.functional("a.ofn", "a", None, &["b", "c"], &["A"]);
     fixture.functional("b.ofn", "b", None, &["c"], &["B"]);
     fixture.functional("c.ofn", "c", None, &[], &["C1", "C2"]);
-    let pool = InProcessPool::new(tiny_budget());
+    let pool = InProcessPool::new(largest_ontology_budget(&fixture, "a").await);
     let registry = fixture.registry(&pool);
     let resolution = registry.resolve(&import("a")).await.unwrap();
     let handles = handles(&resolution);
@@ -78,9 +96,11 @@ async fn evicted_ontologies_reload_once_in_dependency_order() {
         drain(registry.axioms(handle).await.unwrap()).await;
     }
     let stats = pool.stats();
-    assert_eq!((stats.loads(), stats.reloads()), (3, 3));
-    assert!(stats.evictions() >= 5);
-    assert!(pool.contents().iter().all(|c| c.reloads() == 1));
+    assert_eq!(stats.loads(), 3);
+    assert!(stats.reloads() >= 2, "{stats}");
+    assert!(stats.evictions() >= 2, "{stats}");
+    assert!(stats.peak() <= stats.budget().limit(), "{stats}");
+    assert!(pool.contents().iter().all(|c| c.reloads() <= 1));
 }
 
 #[tokio::test]
@@ -88,15 +108,47 @@ async fn a_stream_keeps_its_ontology_resident() {
     let fixture = Fixture::new();
     fixture.functional("a.ofn", "a", None, &["b"], &["A"]);
     fixture.functional("b.ofn", "b", None, &[], &["B"]);
-    let pool = InProcessPool::new(tiny_budget());
+    let pool = InProcessPool::new(largest_ontology_budget(&fixture, "a").await);
     let registry = fixture.registry(&pool);
     let handles = handles(&registry.resolve(&import("a")).await.unwrap());
+    drain(registry.axioms(&handles[0]).await.unwrap()).await;
     let reading = registry.axioms(&handles[0]).await.unwrap();
-    let other = registry.axioms(&handles[1]).await.unwrap();
+    drain(registry.axioms(&handles[1]).await.unwrap()).await;
     assert_eq!(pool.residency(&handles[0]), Residency::Resident);
-    drop((reading, other));
-    let _ = drain(registry.axioms(&handles[0]).await.unwrap()).await;
-    assert_eq!(pool.residency(&handles[1]), Residency::Evicted);
+    assert_eq!(
+        pool.residency(&handles[1]),
+        Residency::Evicted,
+        "no room while the other is read: streamed through"
+    );
+    drop(reading);
+    drain(registry.axioms(&handles[1]).await.unwrap()).await;
+    assert_eq!(pool.residency(&handles[0]), Residency::Evicted);
+    assert_eq!(pool.residency(&handles[1]), Residency::Resident);
+}
+
+#[tokio::test]
+async fn an_ontology_larger_than_the_budget_is_never_held() {
+    let fixture = Fixture::new();
+    let classes: Vec<String> = (0..200).map(|n| format!("C{n}")).collect();
+    let classes: Vec<&str> = classes.iter().map(String::as_str).collect();
+    fixture.functional("big.ofn", "big", None, &[], &classes);
+    let budget = MemoryBudget::bytes(4096);
+    let pool = InProcessPool::new(budget);
+    let registry = fixture.registry(&pool);
+    let handle = handles(&registry.resolve(&import("big")).await.unwrap()).remove(0);
+    for _ in 0..3 {
+        assert_eq!(
+            drain(registry.axioms(&handle).await.unwrap()).await.len(),
+            200
+        );
+        assert_eq!(pool.residency(&handle), Residency::Evicted);
+    }
+    let stats = pool.stats();
+    assert!(stats.peak() <= budget.limit(), "{stats}");
+    assert_eq!(stats.peak().get(), 0, "{stats}");
+    assert_eq!((stats.loads(), stats.reloads()), (1, 2), "{stats}");
+    let report = &pool.contents()[0];
+    assert!(report.size() > budget.limit(), "measured {}", report.size());
 }
 
 #[tokio::test]

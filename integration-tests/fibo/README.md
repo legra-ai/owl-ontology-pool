@@ -56,5 +56,5 @@ declaring only that ontology IRI. The report lists how many were stubbed.
   by kind (`MappingRefusals::Skip`) instead of failing. Reloads decode again,
   so refusals are counted once per decode.
 - `FBC/FunctionalEntities/MarketsIndividuals/` alone decodes to about
-  24 MiB, more than the default budget, so the peak exceeds the budget
-  while it is read.
+  24 MiB, more than the default budget. It is never resident: each read
+  streams it from the file.

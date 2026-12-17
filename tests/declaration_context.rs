@@ -93,7 +93,12 @@ async fn without_the_import_the_assertion_is_refused() {
     let resolution = registry.resolve(&import("a")).await.unwrap();
     let a = member(&resolution, "a");
     let declarations = pool.declarations([]);
-    let refused = pool.axioms(registry.loader(), &a, declarations).await;
+    let mut stream = pool
+        .axioms(registry.loader(), &a, declarations)
+        .await
+        .unwrap();
+    let refused = futures_util::StreamExt::next(&mut stream).await.unwrap();
+    drop(stream);
     assert!(
         matches!(
             refused,
@@ -117,4 +122,59 @@ async fn a_handle_from_elsewhere_is_not_resolved() {
         stranger.declarations(&a),
         Err(RegistryError::NotResolved { .. })
     ));
+}
+
+#[tokio::test]
+async fn registries_with_different_import_versions_keep_distinct_decodings() {
+    use owl_ontology_pool::{MemoryBudget, VersionPin};
+
+    let fixture = Fixture::new();
+    fixture.write(
+        "a.ttl",
+        &format!(
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+             <{EX}a> a owl:Ontology ; owl:imports <{EX}b> .\n\
+             <{EX}x> <{EX}b#p> <{EX}y> .\n"
+        ),
+    );
+    fixture.write(
+        "b1.ofn",
+        &format!("Ontology(<{EX}b> <{EX}b/1>\nDeclaration(ObjectProperty(<{EX}b#p>))\n)\n"),
+    );
+    fixture.write(
+        "b2.ofn",
+        &format!("Ontology(<{EX}b> <{EX}b/2>\nDeclaration(AnnotationProperty(<{EX}b#p>))\n)\n"),
+    );
+    let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
+    let pinned = |version: &str| {
+        SessionRegistry::builder(pool.clone(), fixture.loader())
+            .pin_version(VersionPin::new(iri("b"), iri(version)))
+            .build()
+    };
+    let (one, two) = (pinned("b/1"), pinned("b/2"));
+    let a_one = member(&one.resolve(&import("a")).await.unwrap(), "a");
+    let a_two = member(&two.resolve(&import("a")).await.unwrap(), "a");
+    assert_eq!(a_one.content(), a_two.content(), "one document");
+    for _ in 0..50 {
+        let first = drain(one.axioms(&a_one).await.unwrap()).await;
+        let second = drain(two.axioms(&a_two).await.unwrap()).await;
+        assert!(
+            matches!(first.as_slice(), [Axiom::ObjectPropertyAssertion { .. }]),
+            "{first:?}"
+        );
+        assert!(
+            matches!(second.as_slice(), [Axiom::AnnotationAssertion { .. }]),
+            "{second:?}"
+        );
+    }
+    let report = pool
+        .contents()
+        .into_iter()
+        .find(|content| content.content() == *a_one.content())
+        .unwrap();
+    assert_eq!((report.loads(), report.reloads()), (2, 0));
+    assert_ne!(
+        one.declarations(&a_one).unwrap().identity(),
+        two.declarations(&a_two).unwrap().identity()
+    );
 }

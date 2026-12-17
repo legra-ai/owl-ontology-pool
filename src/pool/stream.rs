@@ -1,4 +1,4 @@
-//! The axiom stream of one resident ontology.
+//! The axiom stream the pool hands out.
 
 use std::{
     marker::PhantomData,
@@ -17,51 +17,77 @@ use crate::DocumentDigest;
 
 /// Ties a stream to its pool borrow and error type without owning either.
 type Marker<'p, E> = PhantomData<(&'p (), fn() -> E)>;
+type Item<E> = Result<Axiom, RegistryError<E, DocumentDigest>>;
+type Decoding<'p, E> = Pin<Box<dyn Stream<Item = Item<E>> + Send + 'p>>;
 
 /// The axioms of one ontology, pulled one at a time.
 ///
-/// While the stream exists the pool does not evict the ontology. Each axiom
-/// is produced only when polled, so the consumer sets the pace.
-pub struct PoolAxioms<'p, E> {
-    axioms: Arc<[Axiom]>,
-    next: usize,
-    _reading: Reading,
-    _marker: Marker<'p, E>,
+/// Either a resident copy, which the pool does not evict while the stream
+/// exists, or a decoding straight from the loader, produced only as the
+/// consumer pulls. A decoding that fits the budget becomes resident when it
+/// ends; one that does not is never held whole.
+pub struct PoolAxioms<'p, E>(Source<'p, E>);
+
+enum Source<'p, E> {
+    Resident {
+        axioms: Arc<[Axiom]>,
+        next: usize,
+        _reading: Reading,
+        _marker: Marker<'p, E>,
+    },
+    Decoding(Decoding<'p, E>),
 }
 
-impl<E> PoolAxioms<'_, E> {
-    pub(super) fn new(axioms: Arc<[Axiom]>, streams: &Arc<AtomicUsize>) -> Self {
-        Self {
+impl<'p, E> PoolAxioms<'p, E> {
+    pub(super) fn resident(axioms: Arc<[Axiom]>, streams: &Arc<AtomicUsize>) -> Self {
+        Self(Source::Resident {
             axioms,
             next: 0,
             _reading: Reading::start(streams),
             _marker: PhantomData,
-        }
+        })
+    }
+
+    pub(super) fn decoding(stream: impl Stream<Item = Item<E>> + Send + 'p) -> Self {
+        Self(Source::Decoding(Box::pin(stream)))
     }
 }
 
 impl<E> Stream for PoolAxioms<'_, E> {
-    type Item = Result<Axiom, RegistryError<E, DocumentDigest>>;
+    type Item = Item<E>;
 
-    fn poll_next(mut self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let item = self.axioms.get(self.next).cloned();
-        self.next += usize::from(item.is_some());
-        Poll::Ready(item.map(Ok))
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        match &mut self.0 {
+            Source::Resident { axioms, next, .. } => {
+                let item = axioms.get(*next).cloned();
+                *next += usize::from(item.is_some());
+                Poll::Ready(item.map(Ok))
+            }
+            Source::Decoding(stream) => stream.as_mut().poll_next(context),
+        }
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let remaining = self.axioms.len() - self.next;
-        (remaining, Some(remaining))
+        match &self.0 {
+            Source::Resident { axioms, next, .. } => {
+                let remaining = axioms.len() - next;
+                (remaining, Some(remaining))
+            }
+            Source::Decoding(stream) => stream.size_hint(),
+        }
     }
 }
 
 impl<E> std::fmt::Debug for PoolAxioms<'_, E> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PoolAxioms")
-            .field("len", &self.axioms.len())
-            .field("next", &self.next)
-            .finish()
+        match &self.0 {
+            Source::Resident { axioms, next, .. } => formatter
+                .debug_struct("PoolAxioms::Resident")
+                .field("len", &axioms.len())
+                .field("next", next)
+                .finish(),
+            Source::Decoding(_) => formatter.write_str("PoolAxioms::Decoding"),
+        }
     }
 }
 

@@ -31,4 +31,9 @@ async fn fibo_closure_loads_through_the_registry_under_budget() {
         "each content stored once"
     );
     assert_eq!(run.after_scan.dropped_pins(), 0);
+    assert!(
+        run.after_scan.peak() <= run.after_scan.budget().limit(),
+        "peak residency within the budget: {}",
+        run.after_scan
+    );
 }

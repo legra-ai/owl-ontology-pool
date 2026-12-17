@@ -61,7 +61,7 @@ impl OntologyPool for InProcessPool {
             .shared()
             .lock()
             .get(handle.content())
-            .is_some_and(|entry| entry.axioms().is_some());
+            .is_some_and(super::entry::Entry::is_resident);
         if resident {
             Residency::Resident
         } else {

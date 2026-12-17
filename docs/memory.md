@@ -15,9 +15,18 @@ read: the second registry simply gets a handle to the same stub. Otherwise
 the pool reads the document's header and the entities it declares, and
 records them in a stub. No axiom is decoded during resolution.
 
-Axioms are decoded on the first read and kept under the digest.
-Byte-identical copies of a document therefore share memory wherever they
-are; copies that differ only in formatting do not.
+Axioms are decoded on the first read, straight from the file to the reader,
+and kept afterwards if they fit. Byte-identical copies of a document
+therefore share memory wherever they are; copies that differ only in
+formatting do not.
+
+An RDF document (RDF/XML, Turtle, N-Triples, JSON-LD) decodes differently
+depending on the declarations of its imports, so its decoded copy is kept
+under its digest *and* the identity of that declaration context
+(`ContextIdentity`, a digest over the digests of the imports closure). Two
+registries that chose different versions of an import each get their own
+copy, and neither evicts the other's. Functional-Style and OWL/XML documents
+decode the same under any context and keep one copy per digest.
 
 ## The budget
 
@@ -26,9 +35,16 @@ are measured approximately per ontology (the in-memory size of its axioms
 plus the size of their encoding), which is good enough to compare ontologies
 with each other and with the budget.
 
-The pool never evicts an ontology that is **pinned** or being **read**. If
-those alone exceed the budget, the pool goes over it rather than fail; the
-`peak` in `PoolStats` shows by how much.
+The pool never evicts an ontology that is **pinned** or being **read**.
+Instead of going over the budget, a new copy that does not fit is streamed
+to its reader without being kept.
+
+An ontology larger than the whole budget is never held whole: every read
+streams its axioms from the file to the reader, one at a time as the reader
+pulls, and only its stub stays. Such reads count as reloads for thrash
+detection, judged against the time a full read took. While a first read
+measures a document, the pool keeps a copy only until it exceeds the
+budget.
 
 ## When eviction happens
 
@@ -41,8 +57,7 @@ being read, until the next ontology fits.
 ## Reloading and verification
 
 Reading an evicted ontology reloads it through the same kind of loader that
-found it, from the file recorded in its stub. Only one reload of the same
-content runs at a time; other readers wait for it. The file is hashed again
+found it, from the file recorded in its stub. The file is hashed again
 before anything is decoded: its digest must equal the stub's, or the read
 fails with `ContentChanged`.
 

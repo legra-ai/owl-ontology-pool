@@ -27,8 +27,8 @@ impl AxiomSizer {
             .expect("CBOR encoding of an in-memory OWL value into a counter cannot fail");
     }
 
-    /// The approximate in-memory size of the axioms absorbed.
-    pub(crate) fn finish(self) -> ApproxBytes {
+    /// The approximate in-memory size of the axioms absorbed so far.
+    pub(crate) fn bytes(&self) -> ApproxBytes {
         let shallow = self
             .axioms
             .saturating_mul(std::mem::size_of::<Axiom>() as u64);
@@ -60,11 +60,11 @@ mod tests {
 
     #[test]
     fn size_grows_with_axioms() {
-        let empty = AxiomSizer::default().finish();
+        let empty = AxiomSizer::default().bytes();
         let mut sizer = AxiomSizer::default();
         sizer.absorb(&Axiom::declaration(Entity::class(
             Iri::parse_owned("http://example.org/A".to_owned()).unwrap(),
         )));
-        assert!(sizer.finish() > empty);
+        assert!(sizer.bytes() > empty);
     }
 }
