@@ -8,6 +8,8 @@ mod decoding;
 mod entry;
 mod eviction;
 mod filling;
+mod flight;
+mod following;
 mod in_process;
 mod key;
 mod pin;

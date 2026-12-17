@@ -1,5 +1,4 @@
-//! A decoding streamed from the loader to the consumer, kept only if it
-//! fits the budget.
+//! The loading reader: decodes from the source, filling the shared copy.
 
 use std::{
     pin::Pin,
@@ -11,18 +10,19 @@ use std::{
 use futures_core::Stream;
 use owl_structural_model::{Axiom, OntologyId, RegistryError};
 
-use super::{in_process::Shared, key::DecodingKey, state::LoadKind};
+use super::{ApproxBytes, flight::Flight, in_process::Shared, key::DecodingKey, state::LoadKind};
 use crate::{DocumentDigest, digest::AxiomSizer};
 
-/// Passes each decoded axiom to the consumer as it is pulled. Until the
-/// measured size exceeds the budget it also keeps a copy; at the end a kept
-/// copy is installed as resident, and an abandoned one marks the decoding
-/// oversized, so later reads stream through without copying. The copy never
-/// exceeds the budget.
+/// Passes each decoded axiom to its consumer as it is pulled, and while the
+/// copy is kept also appends it to the shared [`Flight`], reserving its
+/// bytes in the budget first. When a reservation fails the copy is
+/// abandoned at once and this reader streams through; a copy that completes
+/// becomes resident. Dropping the reader early abandons the copy.
 pub(super) struct Filling<S> {
     source: S,
-    copy: Option<Vec<Axiom>>,
+    flight: Option<Arc<Flight>>,
     sizer: AxiomSizer,
+    reserved: ApproxBytes,
     shared: Arc<Shared>,
     key: DecodingKey,
     id: OntologyId,
@@ -36,15 +36,14 @@ impl<S> Filling<S> {
         source: S,
         shared: Arc<Shared>,
         (key, id): (DecodingKey, OntologyId),
-        kind: LoadKind,
-        keep: bool,
+        (kind, flight): (LoadKind, Option<Arc<Flight>>),
         started: Instant,
     ) -> Self {
         Self {
             source,
-            // bounded: abandoned as soon as it exceeds the budget.
-            copy: keep.then(Vec::new),
+            flight,
             sizer: AxiomSizer::default(),
+            reserved: ApproxBytes::ZERO,
             shared,
             key,
             id,
@@ -56,32 +55,57 @@ impl<S> Filling<S> {
 
     fn keep(&mut self, axiom: &Axiom) {
         self.sizer.absorb(axiom);
-        if self.sizer.bytes() > self.shared.budget().limit() {
-            self.copy = None;
-        } else if let Some(copy) = &mut self.copy {
-            copy.push(axiom.clone());
+        let Some(flight) = &self.flight else {
+            return;
+        };
+        let wanted = self.sizer.bytes() - self.reserved;
+        let budget = self.shared.budget();
+        if self.shared.lock().reserve(wanted, budget) {
+            self.reserved = self.reserved + wanted;
+            flight.push(axiom.clone());
+        } else {
+            self.abandon();
         }
     }
 
-    /// Record the load time (from the fingerprint check to the last axiom)
-    /// and keep the copy, or remember the decoding is
-    /// too large to keep.
+    /// Give up the copy and its reservation; followers fall back.
+    fn abandon(&mut self) {
+        let Some(flight) = self.flight.take() else {
+            return;
+        };
+        flight.abandon();
+        let mut state = self.shared.lock();
+        state.release(self.reserved);
+        state.decoding(self.key, &self.id).set_flight(None);
+        self.reserved = ApproxBytes::ZERO;
+    }
+
+    /// Record the load time and install the copy, or remember the decoding
+    /// is too large to keep.
     fn finish(&mut self) {
         self.done = true;
         let took = self.started.elapsed();
         let size = self.sizer.bytes();
-        let budget = self.shared.budget();
+        let limit = self.shared.budget().limit();
+        let completed = self.flight.take().and_then(|flight| flight.complete());
         let mut state = self.shared.lock();
-        let decoding = state.decoding(self.key, &self.id);
+        match completed {
+            Some(axioms) => state.install_reserved(self.key, &self.id, axioms, self.reserved),
+            None if size > limit => state.decoding(self.key, &self.id).mark_oversized(size),
+            None => {}
+        }
         if self.kind == LoadKind::Load {
-            decoding.monitor_mut().record_load(took);
+            state
+                .decoding(self.key, &self.id)
+                .monitor_mut()
+                .record_load(took);
         }
-        match self.copy.take() {
-            Some(copy) => {
-                state.install(self.key, &self.id, copy.into(), size, budget);
-            }
-            None => decoding.mark_oversized(size),
-        }
+    }
+}
+
+impl<S> Drop for Filling<S> {
+    fn drop(&mut self) {
+        self.abandon();
     }
 }
 
@@ -103,6 +127,7 @@ where
             }
             Poll::Ready(Some(Err(error))) => {
                 self.done = true;
+                self.abandon();
                 Poll::Ready(Some(Err(RegistryError::Source(error))))
             }
             Poll::Ready(None) => {

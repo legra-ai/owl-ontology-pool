@@ -145,7 +145,6 @@ async fn an_ontology_larger_than_the_budget_is_never_held() {
     }
     let stats = pool.stats();
     assert!(stats.peak() <= budget.limit(), "{stats}");
-    assert_eq!(stats.peak().get(), 0, "{stats}");
     assert_eq!((stats.loads(), stats.reloads()), (1, 2), "{stats}");
     let report = &pool.contents()[0];
     assert!(report.size() > budget.limit(), "measured {}", report.size());

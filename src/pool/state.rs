@@ -76,29 +76,36 @@ impl PoolState {
         }
     }
 
-    /// Make room for `size` bytes, then hold the axioms under `key`. Fails
-    /// (returns `false`) when they do not fit even with every evictable
-    /// decoding evicted; the caller then streams them through instead.
-    pub(super) fn install(
+    /// Count `bytes` more of an in-flight copy as resident, evicting to
+    /// make room. Fails, reserving nothing, when they do not fit.
+    pub(super) fn reserve(&mut self, bytes: ApproxBytes, budget: MemoryBudget) -> bool {
+        self.enforce(budget, bytes);
+        if self.resident + bytes > budget.limit() {
+            return false;
+        }
+        self.resident = self.resident + bytes;
+        self.peak = self.peak.max(self.resident);
+        true
+    }
+
+    /// Return reserved bytes of an abandoned in-flight copy.
+    pub(super) fn release(&mut self, bytes: ApproxBytes) {
+        self.resident = self.resident - bytes;
+    }
+
+    /// Hold the completed copy under `key`; its `size` bytes were already
+    /// reserved while it was filled.
+    pub(super) fn install_reserved(
         &mut self,
         key: DecodingKey,
         id: &OntologyId,
-        axioms: Arc<[Axiom]>,
+        axioms: Arc<Vec<Axiom>>,
         size: ApproxBytes,
-        budget: MemoryBudget,
-    ) -> bool {
-        if size > budget.limit() {
-            self.decoding(key, id).mark_oversized(size);
-            return false;
-        }
-        self.enforce(budget, size);
-        if self.resident + size > budget.limit() {
-            return false;
-        }
-        let freed = self.decoding(key, id).install(axioms, size);
-        self.resident = self.resident - freed + size;
-        self.peak = self.peak.max(self.resident);
-        true
+    ) {
+        let decoding = self.decoding(key, id);
+        decoding.set_flight(None);
+        let freed = decoding.install(axioms, size);
+        self.resident = self.resident - freed;
     }
 
     /// Evict least recently used, unpinned, unread decodings until

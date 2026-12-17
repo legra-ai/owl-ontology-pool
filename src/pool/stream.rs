@@ -30,7 +30,7 @@ pub struct PoolAxioms<'p, E>(Source<'p, E>);
 
 enum Source<'p, E> {
     Resident {
-        axioms: Arc<[Axiom]>,
+        axioms: Arc<Vec<Axiom>>,
         next: usize,
         _reading: Reading,
         _marker: Marker<'p, E>,
@@ -39,7 +39,7 @@ enum Source<'p, E> {
 }
 
 impl<'p, E> PoolAxioms<'p, E> {
-    pub(super) fn resident(axioms: Arc<[Axiom]>, streams: &Arc<AtomicUsize>) -> Self {
+    pub(super) fn resident(axioms: Arc<Vec<Axiom>>, streams: &Arc<AtomicUsize>) -> Self {
         Self(Source::Resident {
             axioms,
             next: 0,
