@@ -1,152 +1,115 @@
-//! Reverse each candidate main triple of a document into an axiom.
+//! The axioms of one RDF document, as the mapper's document reader yields
+//! them.
 
 use std::{
     pin::Pin,
-    sync::Arc,
     task::{Context, Poll},
 };
 
 use futures_core::Stream;
-use futures_util::FutureExt;
-use owl_rdf_mapping::{CancellationToken, Limits, MappingError, ReadError, read_axiom};
+use owl_rdf_mapping::{
+    CancellationToken, DocumentItem, Limits, MappingError,
+    index::{GraphDocumentReader, IndexedGraph, MemoryQuadIndex},
+};
 use owl_structural_model::{Axiom, DeclarationContext, DocumentLocation};
-use rdf_structural_model::{Subject, Term, Triple};
+use rdf_structural_model::GraphName;
 
 use super::{
-    graph::DocumentGraph,
-    typed_graph::{GraphAccessError, TypedGraph},
-    vocabulary::DeclarationType,
+    generator::{Generator, Yield},
+    lookup::ContextLookup,
 };
 use crate::{LoaderError, MappingRefusals};
 
-/// `rdf:type` objects that make a blank-node subject an axiom's main triple.
-const BLANK_ROOT_TYPES: [&str; 4] = [
-    "http://www.w3.org/2002/07/owl#AllDisjointClasses",
-    "http://www.w3.org/2002/07/owl#AllDisjointProperties",
-    "http://www.w3.org/2002/07/owl#AllDifferent",
-    "http://www.w3.org/2002/07/owl#NegativePropertyAssertion",
-];
+type Item = Result<Axiom, LoaderError>;
 
-/// The axioms of one RDF document, reversed one candidate at a time.
-///
-/// The mapper selects no main triples itself, so every triple with a named
-/// subject other than the ontology node, and every blank-node `rdf:type`
-/// triple of an n-ary axiom form, is offered as a candidate.
-///
-/// `read_axiom` of `owl-rdf-mapping` 0.0.20 returns a future that is not
-/// `Send` (its recursion is boxed without a `Send` bound), so it is polled
-/// to completion inside one `poll_next` and never held across an await: the
-/// stream stays `Send`. The graph never waits, and the declaration context
-/// must not either: a lookup that is still pending fails the document with
-/// [`LoaderError::PendingDeclarationLookup`]. The pool's own context
-/// answers from memory and is always ready. `owl-rdf-mapping` 0.0.22 makes
-/// the reader's futures `Send` and takes the context directly; adopting it
-/// removes this restriction.
-pub(super) struct MappedAxioms<D> {
-    graph: Arc<TypedGraph<D>>,
-    header: Subject,
-    next: usize,
-    limits: Limits,
-    cancellation: CancellationToken,
-    refusals: MappingRefusals,
-    location: DocumentLocation,
-    failed: bool,
+/// Streams a document's axioms, one per pull. The reader borrows the index
+/// it reads, so both live in one producer future that hands each axiom
+/// over a one-item channel.
+pub(super) struct MappedAxioms {
+    items: Generator<Item>,
 }
 
-impl<D: DeclarationContext> MappedAxioms<D> {
-    pub(super) fn new(
-        graph: DocumentGraph,
-        header: Subject,
+/// Everything the producer owns.
+struct Producer<D> {
+    index: MemoryQuadIndex,
+    lookup: ContextLookup<D>,
+    refusals: MappingRefusals,
+    location: DocumentLocation,
+}
+
+impl MappedAxioms {
+    pub(super) fn new<D: DeclarationContext + 'static>(
+        index: MemoryQuadIndex,
         context: D,
         refusals: MappingRefusals,
         location: DocumentLocation,
     ) -> Self {
-        Self {
-            graph: Arc::new(TypedGraph::new(graph, context)),
-            header,
-            next: 0,
-            limits: Limits::default(),
-            cancellation: CancellationToken::default(),
+        let producer = Producer {
+            index,
+            lookup: ContextLookup::new(context),
             refusals,
             location,
-            failed: false,
+        };
+        Self {
+            items: Generator::new(|out| producer.run(out)),
         }
     }
+}
 
-    fn is_candidate(&self, triple: &Triple) -> bool {
-        if triple.subject() == &self.header {
-            return false;
-        }
-        match triple.subject() {
-            Subject::Iri(_) => true,
-            Subject::BlankNode(_) => {
-                triple.predicate().as_str() == DeclarationType::RDF_TYPE
-                    && matches!(triple.object(), Term::Iri(kind)
-                        if BLANK_ROOT_TYPES.contains(&kind.as_str()))
+impl<D: DeclarationContext + 'static> Producer<D> {
+    async fn run(self, out: Yield<Item>) {
+        let graph = IndexedGraph::new(&self.index, GraphName::Default);
+        let (limits, cancellation) = (Limits::default(), CancellationToken::default());
+        let mut reader = GraphDocumentReader::new(&graph, &self.lookup, &limits, &cancellation);
+        loop {
+            let next = reader.next().await;
+            if let Some(failure) = self.lookup.take_failure() {
+                out.send(Err(LoaderError::decode(&self.location, failure)))
+                    .await;
+                return;
             }
-            Subject::Extension(never) => match *never {},
+            let entry = match next {
+                Ok(Some(entry)) => entry,
+                Ok(None) => return,
+                Err(error) => {
+                    out.send(Err(LoaderError::decode(&self.location, error)))
+                        .await;
+                    return;
+                }
+            };
+            let (_, entry) = entry.into_parts();
+            let item = match entry.into_parts().1 {
+                Ok(DocumentItem::Axiom(axiom)) => Ok(*axiom),
+                Ok(DocumentItem::Ontology(_) | DocumentItem::Header(_)) => continue,
+                Err(error) => match &self.refusals {
+                    MappingRefusals::Skip(tally) => {
+                        tally.count(&Self::kind(&error));
+                        continue;
+                    }
+                    MappingRefusals::Fail => Err(LoaderError::refused(&self.location, error)),
+                },
+            };
+            let failed = item.is_err();
+            if !out.send(item).await || failed {
+                return;
+            }
         }
     }
 
-    /// `None` when the declaration context did not answer at once.
-    fn read(&self, triple: &Triple) -> Option<Result<Axiom, ReadError<GraphAccessError>>> {
-        read_axiom(triple, &*self.graph, &self.limits, &self.cancellation).now_or_never()
-    }
-
-    fn kind(error: &ReadError<GraphAccessError>) -> String {
+    fn kind(error: &MappingError) -> String {
         match error {
-            ReadError::Mapping(MappingError::PropertyTyping(_)) => {
+            MappingError::PropertyTyping { .. } => {
                 "property typing required or conflicting".to_owned()
             }
-            ReadError::Mapping(other) => other.to_string(),
-            ReadError::Access(access) => access.to_string(),
+            other => other.to_string(),
         }
-    }
-
-    fn fail(&mut self, error: LoaderError) -> Option<Result<Axiom, LoaderError>> {
-        self.failed = true;
-        Some(Err(error))
-    }
-
-    /// The next axiom, skipping refusals the policy skips.
-    fn pull(&mut self) -> Option<Result<Axiom, LoaderError>> {
-        if self.failed {
-            return None;
-        }
-        let graph = Arc::clone(&self.graph);
-        while let Some(triple) = graph.graph().row(self.next) {
-            self.next += 1;
-            if !self.is_candidate(triple) {
-                continue;
-            }
-            match self.read(triple) {
-                None => {
-                    let error =
-                        LoaderError::PendingDeclarationLookup(Box::new(self.location.clone()));
-                    return self.fail(error);
-                }
-                Some(Ok(axiom)) => return Some(Ok(axiom)),
-                Some(Err(ReadError::Access(GraphAccessError::Lookup(lookup)))) => {
-                    return self.fail(LoaderError::decode(&self.location, lookup));
-                }
-                Some(Err(error)) => match &self.refusals {
-                    MappingRefusals::Skip(tally) => tally.count(&Self::kind(&error)),
-                    MappingRefusals::Fail => {
-                        return self.fail(LoaderError::refused(&self.location, error));
-                    }
-                },
-            }
-        }
-        None
     }
 }
 
-impl<D: DeclarationContext> Stream for MappedAxioms<D> {
-    type Item = Result<Axiom, LoaderError>;
+impl Stream for MappedAxioms {
+    type Item = Item;
 
-    fn poll_next(mut self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        Poll::Ready(self.pull())
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Item>> {
+        Pin::new(&mut self.items).poll_next(context)
     }
 }
-
-impl<D> Unpin for MappedAxioms<D> {}

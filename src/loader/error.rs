@@ -69,11 +69,6 @@ pub enum LoaderError {
         #[source]
         source: Cause,
     },
-    /// The declaration context did not answer a lookup at once. The RDF
-    /// mapping of `owl-rdf-mapping` 0.0.20 cannot wait for one; see
-    /// `docs/formats.md`.
-    #[error("{0}: the declaration context must answer without waiting")]
-    PendingDeclarationLookup(Box<DocumentLocation>),
     /// The RDF mapping refused a candidate axiom and refusals are fatal.
     #[error("{location}: RDF mapping refused an axiom: {source}")]
     Refused {

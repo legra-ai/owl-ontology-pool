@@ -27,9 +27,11 @@ same family are used: no Java and no Oxigraph.
 - **RDF** documents (RDF/XML, Turtle, N-Triples, JSON-LD) are different. RDF spreads
   one axiom over several triples, and `owl-rdf-mapping` puts an axiom back
   together by looking up related triples. So each RDF document's triples are
-  held, indexed, while its axioms are produced; that one document's graph is
-  the bound. Axioms are still produced one at a time, and the graph is
-  dropped when the document has been read. Two documents are never held
+  held in a compact quad index (`MemoryQuadIndex`) while the mapper's
+  document reader selects main triples, reads the header first and produces
+  the axioms; that one document's index is the bound. Axioms are still
+  produced one at a time, and the index is dropped when the document has
+  been read. Two documents are never held
   together by the loader.
 
 ## When the RDF mapping refuses a statement

@@ -72,9 +72,19 @@ being read, until the next ontology fits.
 ## Reloading and verification
 
 Reading an evicted ontology reloads it through the same kind of loader that
-found it, from the file recorded in its stub. The file is hashed again
-before anything is decoded: its digest must equal the stub's, or the read
-fails with `ContentChanged`.
+found it, from the file recorded in its stub. The file is verified before
+anything is decoded: its digest must equal the stub's, or the read fails
+with `ContentChanged`.
+
+`LocalLoader` re-hashes the bytes only when the file may have changed. It
+remembers each file's digest with the file's stamp: size, modification
+time and, on Unix, device, inode and status-change time. While the stamp is
+unchanged, the remembered digest stands for the bytes. A digest taken
+within two seconds of the file's last change is never remembered, so a write
+in the same timestamp tick as the hash cannot hide behind an unchanged stamp.
+A loader whose fingerprint is a `SourceValidator` is compared by that
+validator alone; one without a trustworthy cheap check returns a digest of
+the bytes every time.
 
 ## Stub facts
 

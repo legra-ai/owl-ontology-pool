@@ -36,7 +36,7 @@ futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 iri-rfc3987 = "0.3.22"
 owl-functional-codec = { version = "0.0.3", optional = true }
-owl-rdf-mapping = { version = "0.0.20", optional = true }
+owl-rdf-mapping = { version = "0.0.22", optional = true }
 owl-structural-model = "2.3.32"
 owl-xml-codec = { version = "0.0.5", optional = true }
 quick-xml = "0.42"
