@@ -5,9 +5,10 @@ use std::fmt;
 /// The BLAKE3-256 digest that identifies one document's content in an
 /// [`InProcessPool`](crate::InProcessPool).
 ///
-/// Equal digests mean identical content: the same declared ontology
-/// identity, the same imports and the same axioms in the same order. The
-/// order of digests is the byte order of the hash: total, and the same on
+/// It is derived from the loader's source fingerprint and the document
+/// syntax ([`DocumentDigest::of_source`]), before anything is decoded. Equal
+/// digests mean identical bytes in the same syntax, so identical axioms
+/// under the same declaration context. The order of digests is the byte order of the hash: total, and the same on
 /// every machine.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DocumentDigest([u8; 32]);

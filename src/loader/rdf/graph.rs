@@ -46,7 +46,7 @@ impl DocumentGraph {
         self.triples.push(triple);
     }
 
-    fn contains(&self, triple: &Triple) -> bool {
+    pub(super) fn contains(&self, triple: &Triple) -> bool {
         self.by_subject
             .get(triple.subject())
             .is_some_and(|rows| rows.iter().any(|&row| &self.triples[row] == triple))

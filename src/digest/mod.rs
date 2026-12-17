@@ -1,7 +1,8 @@
-//! Content identity of admitted documents.
+//! The pool's content identity and memory measure.
 
-mod content_hasher;
+mod axiom_size;
 mod document_digest;
+mod source_identity;
 
-pub(crate) use content_hasher::ContentHasher;
+pub(crate) use axiom_size::AxiomSizer;
 pub use document_digest::DocumentDigest;

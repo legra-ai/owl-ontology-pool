@@ -3,6 +3,7 @@
 mod builder;
 mod contract;
 mod resolve;
+mod scope;
 mod session;
 mod session_registry;
 mod version_pin;

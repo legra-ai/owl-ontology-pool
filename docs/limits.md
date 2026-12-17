@@ -9,7 +9,7 @@ permalink: /limits/
 ## What this follows
 
 - The registry and pool contracts of
-  [`owl-structural-model`](https://crates.io/crates/owl-structural-model) 2.3.31,
+  [`owl-structural-model`](https://crates.io/crates/owl-structural-model) 2.3.32,
   described in its `docs/ontology-registry.md`.
 - [OWL 2 Structural Specification §3](https://www.w3.org/TR/owl2-syntax/#Ontologies)
   for ontology IRIs, version IRIs and imports. Anonymous ontologies can be
@@ -27,22 +27,28 @@ permalink: /limits/
 - **No writing.** Ontologies are read, never written back.
 - **Catalog entries** other than `uri` and `nextCatalog` (for example
   `rewriteURI`) are ignored.
-- **JSON-LD** is not loaded. `rdf-jsonld-codec` is published, but the
-  `DocumentSyntax` of `owl-structural-model` has no JSON-LD variant, so a
-  JSON-LD document cannot be described to the pool.
+- **JSON-LD remote contexts** are refused; only the default graph of a
+  JSON-LD document is read.
 - **Manchester Syntax** is not loaded.
 
 ## Known gaps
 
-- **RDF documents are mapped one at a time.** The OWL 2 mapping from RDF
-  needs to know whether a property is an object or a data property, and
-  ontologies usually declare that in an imported document. The loader opens
-  one document without its imports, so `owl-rdf-mapping` refuses those
-  axioms. On FIBO most axioms are refused this way.
-- **The digest is computed over decoded axioms**, not file bytes, because
-  the contract gives the pool decoded axioms. Two files that decode to the
-  same statements share memory. Anonymous individuals are scoped to their
-  file, so documents with anonymous individuals only share memory with
-  copies at the same location.
-- **Admitting a document always decodes it**, even if the pool already holds
-  the same content, because only decoding yields the digest.
+- **Declarations outside the imports closure are unknown.** The RDF mapping
+  types properties from the declarations of the document and of its imports
+  closure. An import that is missing, or that relies on vocabulary it never
+  declares (for example Dublin Core or SKOS annotation properties used
+  without a declaration), still leaves axioms refused.
+- **The RDF mapping cannot wait for a declaration lookup.**
+  `owl-rdf-mapping` 0.0.20 returns futures that are not `Send`, so each
+  axiom is reversed to completion inside one poll. The pool's own context
+  always answers at once; a custom pool whose context has to wait fails the
+  document with `LoaderError::PendingDeclarationLookup`. Adopting
+  `owl-rdf-mapping` 0.0.22 (`DocumentReader`, `Send` futures, a caller
+  declaration lookup) removes this restriction.
+- **One decoding per content at a time.** Decoded RDF axioms depend on the
+  declaration scope. The pool keeps one decoding per content and decodes
+  again when a reader with a different scope (another registry that pinned
+  other import versions) asks; two such registries alternating on one
+  document reload it each time and may be stopped as thrashing.
+- **A single ontology larger than the budget** is held while it is read, so
+  the peak can exceed the budget by that ontology's size.

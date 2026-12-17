@@ -8,11 +8,15 @@ use std::path::{Path, PathBuf};
     feature = "rdf-mapping"
 ))]
 use owl_structural_model::DocumentSyntax;
-use owl_structural_model::{DocumentSource, ImportIri, OntologyLoader, OpenedDocument};
+use owl_structural_model::{
+    DeclarationContext, DocumentSource, DocumentSummary, ImportIri, NoDeclarations, OntologyLoader,
+    OpenedDocument, SourceFingerprint,
+};
 use tokio::sync::OnceCell;
 
 use super::{
     DocumentAxioms, FileLocation, LoaderError, MappingRefusals, directory::DirectoryIndex,
+    fingerprint::FileDigest, summary::StreamedSummary,
 };
 use crate::XmlCatalog;
 
@@ -25,7 +29,10 @@ use crate::XmlCatalog;
 /// [`LoaderError::AmbiguousImport`]; pin a version IRI instead.
 ///
 /// Documents are decoded by the codecs enabled as Cargo features:
-/// `rdf-xml`, `turtle` (also N-Triples), `owl-functional` and `owl-xml`.
+/// `rdf-xml`, `turtle` (also N-Triples), `json-ld`, `owl-functional` and
+/// `owl-xml`. A document is fingerprinted by the BLAKE3 digest of its
+/// bytes. The RDF syntaxes type entities with the document's own
+/// declarations and those of the declaration context.
 #[derive(Debug)]
 pub struct LocalLoader {
     catalogs: Vec<XmlCatalog>,
@@ -68,9 +75,12 @@ impl LocalLoader {
         Ok(Some(DocumentSource::new(location, syntax)))
     }
 
-    async fn open_source(
+    /// Decode `source` under `declarations`, which only the RDF syntaxes
+    /// consult.
+    async fn open_source<D: DeclarationContext + 'static>(
         &self,
         source: &DocumentSource,
+        declarations: D,
     ) -> Result<OpenedDocument<DocumentAxioms>, LoaderError> {
         let location = source.location();
         let file = FileLocation::try_from_location(location)?;
@@ -82,18 +92,38 @@ impl LocalLoader {
             }
             #[cfg(feature = "owl-xml")]
             DocumentSyntax::OwlXml => super::owl_xml::OwlXmlDocument::open(path, location).await,
-            #[cfg(feature = "rdf-xml")]
-            DocumentSyntax::RdfXml => {
-                super::rdf::RdfDocument::open_rdf_xml(path, location, &self.refusals).await
-            }
-            #[cfg(feature = "turtle")]
-            DocumentSyntax::Turtle | DocumentSyntax::NTriples => {
-                super::rdf::RdfDocument::open_turtle(path, location, &self.refusals).await
+            #[cfg(feature = "rdf-mapping")]
+            syntax @ (DocumentSyntax::RdfXml
+            | DocumentSyntax::Turtle
+            | DocumentSyntax::NTriples
+            | DocumentSyntax::JsonLd) => {
+                let document = super::rdf::RdfDocument::read(path, location, syntax).await?;
+                Ok(document.open(&self.refusals, declarations))
             }
             other => {
-                let _ = (path, &self.refusals);
+                let _ = (path, &self.refusals, declarations);
                 Err(LoaderError::UnsupportedSyntax(other))
             }
+        }
+    }
+
+    /// The header and declarations of `source`.
+    async fn summarize_source(
+        &self,
+        source: &DocumentSource,
+    ) -> Result<DocumentSummary, LoaderError> {
+        match source.syntax() {
+            #[cfg(feature = "rdf-mapping")]
+            syntax @ (DocumentSyntax::RdfXml
+            | DocumentSyntax::Turtle
+            | DocumentSyntax::NTriples
+            | DocumentSyntax::JsonLd) => {
+                let location = source.location();
+                let file = FileLocation::try_from_location(location)?;
+                let document = super::rdf::RdfDocument::read(file.path(), location, syntax).await?;
+                Ok(document.summary())
+            }
+            _ => StreamedSummary::of(self.open_source(source, NoDeclarations).await?).await,
         }
     }
 }
@@ -136,16 +166,26 @@ impl LocalLoaderBuilder {
 
 impl OntologyLoader for LocalLoader {
     type Error = LoaderError;
-    type Axioms = DocumentAxioms;
+    type Axioms<D: DeclarationContext + 'static> = DocumentAxioms;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
         self.find(import).await
     }
 
-    async fn open(
+    async fn fingerprint(&self, source: &DocumentSource) -> Result<SourceFingerprint, LoaderError> {
+        let file = FileLocation::try_from_location(source.location())?;
+        Ok(FileDigest::of(file.path()).await?.into())
+    }
+
+    async fn summarize(&self, source: &DocumentSource) -> Result<DocumentSummary, LoaderError> {
+        self.summarize_source(source).await
+    }
+
+    async fn open<D: DeclarationContext + 'static>(
         &self,
         source: &DocumentSource,
+        declarations: D,
     ) -> Result<OpenedDocument<DocumentAxioms>, LoaderError> {
-        self.open_source(source).await
+        self.open_source(source, declarations).await
     }
 }

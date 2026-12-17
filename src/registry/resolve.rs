@@ -59,11 +59,14 @@ impl<L: OntologyLoader> SessionRegistry<L> {
             .locate(&effective)
             .await
             .map_err(RegistryError::Source)?
-            .ok_or_else(|| RegistryError::ImportNotFound {
-                importer: Box::new(
-                    importer.map_or_else(OntologyId::anonymous, |handle| handle.id().clone()),
-                ),
-                import: Box::new(import.clone()),
+            .ok_or_else(|| match importer {
+                None => RegistryError::RootNotFound {
+                    root: Box::new(import.clone()),
+                },
+                Some(importer) => RegistryError::ImportNotFound {
+                    importer: Box::new(importer.id().clone()),
+                    import: Box::new(import.clone()),
+                },
             })?;
         let admitted = self.session().admitted(&source);
         let resolved = match admitted {
@@ -75,7 +78,7 @@ impl<L: OntologyLoader> SessionRegistry<L> {
                     .await?;
                 let (pin, header) = admission.into_parts();
                 let handle = pin.handle().clone();
-                pin.unpin().await;
+                pin.release().await.map_err(RegistryError::pool)?;
                 Resolved {
                     handle,
                     imports: header.imports().cloned().collect(),

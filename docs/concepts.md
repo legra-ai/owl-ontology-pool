@@ -45,16 +45,17 @@ choose the *same* document they share one copy in the pool.
 
 ## Content identity
 
-The pool recognises a document by its **digest**: a fingerprint computed from
-everything the document says. Equal digests mean equal content, wherever the
-file came from. That is how two registries reading copies of the same file
+The pool recognises a document by its **digest**: a fingerprint of the
+file's bytes and its format, computed before anything in it is decoded.
+Equal digests mean equal content, wherever the file came from. That is how two registries reading copies of the same file
 from different folders end up sharing memory.
 
 ## Budget, eviction, stub and reload
 
 You give the pool a **memory budget**. When more ontologies are loaded than
 fit, the pool **evicts** some: it drops their axioms and keeps only a
-**stub**, a small record of the ontology's name, digest and file. The next
+**stub**, a small record of the ontology's name, digest, file and the
+entities it declares. The next
 time someone asks for its axioms, the pool **reloads** them from the file and
 checks the digest again. If the file changed in the meantime, the pool
 reports `ContentChanged` instead of handing out different statements under

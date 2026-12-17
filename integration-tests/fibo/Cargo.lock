@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "owl-ontology-pool"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "ciborium",
@@ -359,6 +359,7 @@ dependencies = [
  "owl-structural-model",
  "owl-xml-codec",
  "quick-xml",
+ "rdf-jsonld-codec",
  "rdf-structural-model",
  "rdf-turtle-codec",
  "rdf-xml-codec",
@@ -393,9 +394,9 @@ dependencies = [
 
 [[package]]
 name = "owl-structural-model"
-version = "2.3.31"
+version = "2.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2aa0a9566f3e8fd762521a9a001bf8a5a930cc9d4959c9d77a71c0310c3253e0"
+checksum = "b256214d372b562b0b23c84c2fa560d070ee4b72f38fc8dbde2e4cc8e796b41f"
 dependencies = [
  "futures-core",
  "iri-rfc3987",
@@ -459,6 +460,21 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "rdf-jsonld-codec"
+version = "0.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0406908f09d47bc2dace2c77786d0685a47a6de33b1fe13ad5827ff140ab364b"
+dependencies = [
+ "iri-rfc3987",
+ "rdf-structural-model",
+ "ryu-js",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "xsd-datatypes",
+]
 
 [[package]]
 name = "rdf-reasoning"
@@ -580,6 +596,12 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "ryu-js"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1f232fd0249f55adbe7f15bee58bbbd3d40708000b84e6482066d2ba599e08a9"
 
 [[package]]
 name = "serde"

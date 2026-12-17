@@ -1,11 +1,12 @@
 //! The pool's bookkeeping, always mutated under one short-held lock.
 
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
 
-use owl_structural_model::{Axiom, OntologyId};
+use owl_structural_model::OntologyId;
 
 use super::{
     ApproxBytes, MemoryBudget,
+    decode::Decoded,
     entry::Entry,
     eviction::{Candidate, EvictionPlan},
     stats::{ContentReport, PoolStats},
@@ -57,23 +58,24 @@ impl PoolState {
         self.deduplicated += 1;
     }
 
-    /// Make room for `incoming` bytes, then hold the decoded axioms.
+    /// Make room for `incoming` bytes, then hold the axioms decoded under
+    /// `scope`.
     pub(super) fn install(
         &mut self,
         content: DocumentDigest,
         id: &OntologyId,
-        axioms: Arc<[Axiom]>,
-        size: ApproxBytes,
+        decoded: Decoded,
         kind: LoadKind,
         budget: MemoryBudget,
     ) {
+        let (axioms, size, scope) = decoded.into_parts();
         self.enforce(budget, size);
         let entry = self.entry(content, id);
         match kind {
             LoadKind::Load => entry.count_load(),
             LoadKind::Reload => entry.count_reload(),
         }
-        let added = entry.install(axioms, size);
+        let added = entry.install(axioms, size, scope);
         match kind {
             LoadKind::Load => self.loads += 1,
             LoadKind::Reload => self.reloads += 1,

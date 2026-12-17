@@ -16,7 +16,7 @@ same family are used: no Java and no Oxigraph.
 | RDF/XML | `.rdf`, `.rdfs` (or `.owl`/`.xml` with `rdf:RDF`) | `rdf-xml` | `rdf-xml-codec`, then `owl-rdf-mapping` |
 | Turtle, N-Triples | `.ttl`, `.nt` | `turtle` | `rdf-turtle-codec`, then `owl-rdf-mapping` |
 | Manchester Syntax | `.omn` | none | not supported: `UnsupportedSyntax` |
-| JSON-LD | `.jsonld` | none | not supported, see [limits](limits.md) |
+| JSON-LD | `.jsonld` | `json-ld` | `rdf-jsonld-codec`, then `owl-rdf-mapping` |
 
 ## How much is held while reading
 
@@ -24,7 +24,7 @@ same family are used: no Java and no Oxigraph.
   (ontology IRI, version IRI, imports) comes first; then one axiom is decoded
   each time the pool asks for the next. Ontology annotations are skipped,
   because they are not axioms.
-- **RDF** documents (RDF/XML, Turtle, N-Triples) are different. RDF spreads
+- **RDF** documents (RDF/XML, Turtle, N-Triples, JSON-LD) are different. RDF spreads
   one axiom over several triples, and `owl-rdf-mapping` puts an axiom back
   together by looking up related triples. So each RDF document's triples are
   held, indexed, while its axioms are produced; that one document's graph is
@@ -35,7 +35,10 @@ same family are used: no Java and no Oxigraph.
 ## When the RDF mapping refuses a statement
 
 `owl-rdf-mapping` refuses structures it does not support and axioms whose
-properties are not typed in the same document. By default
+properties are not typed. Types come from the document's own declarations
+and from those of its imports closure, which the registry supplies as a
+declaration context built from the pool's stubs: reading one document never
+loads its imports. By default
 (`MappingRefusals::Fail`) the first refusal ends the document with
 `LoaderError::Refused`. With `MappingRefusals::Skip(tally)` refusals are
 counted by kind in the `RefusalTally` and skipped.

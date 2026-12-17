@@ -16,7 +16,8 @@ use std::{
 
 use owl_ontology_pool::{DocumentAxioms, FileLocation, LoaderError, LocalLoader};
 use owl_structural_model::{
-    DocumentSource, DocumentSyntax, ImportIri, OntologyLoader, OpenedDocument,
+    DeclarationContext, DocumentSource, DocumentSummary, DocumentSyntax, ImportIri,
+    OntologyLoader, OpenedDocument, SourceFingerprint,
 };
 
 /// A [`LocalLoader`] that stubs the imports it cannot locate.
@@ -78,7 +79,7 @@ impl StubbingLoader {
 
 impl OntologyLoader for StubbingLoader {
     type Error = LoaderError;
-    type Axioms = DocumentAxioms;
+    type Axioms<D: DeclarationContext + 'static> = DocumentAxioms;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
         match self.inner.locate(import).await? {
@@ -87,10 +88,19 @@ impl OntologyLoader for StubbingLoader {
         }
     }
 
-    async fn open(
+    async fn fingerprint(&self, source: &DocumentSource) -> Result<SourceFingerprint, LoaderError> {
+        self.inner.fingerprint(source).await
+    }
+
+    async fn summarize(&self, source: &DocumentSource) -> Result<DocumentSummary, LoaderError> {
+        self.inner.summarize(source).await
+    }
+
+    async fn open<D: DeclarationContext + 'static>(
         &self,
         source: &DocumentSource,
+        declarations: D,
     ) -> Result<OpenedDocument<DocumentAxioms>, LoaderError> {
-        self.inner.open(source).await
+        self.inner.open(source, declarations).await
     }
 }

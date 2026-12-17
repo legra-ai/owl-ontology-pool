@@ -5,16 +5,19 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use owl_structural_model::{Axiom, OntologyId};
+use owl_structural_model::{Axiom, DeclarationFacts, OntologyHeader, OntologyId};
 
-use super::{ApproxBytes, thrash::ThrashMonitor};
+use super::{ApproxBytes, declarations::ScopeSignature, thrash::ThrashMonitor};
 
-/// The pool's record of one content. The stub (identity, size, counters)
-/// outlives eviction; only `axioms` is dropped.
+/// The pool's record of one content. The stub (identity, header, summary
+/// facts, size, counters) outlives eviction; only `axioms` is dropped.
 #[derive(Debug)]
 pub(super) struct Entry {
     id: OntologyId,
+    header: Option<OntologyHeader>,
+    facts: Arc<DeclarationFacts>,
     axioms: Option<Arc<[Axiom]>>,
+    scope: Option<ScopeSignature>,
     size: ApproxBytes,
     pins: Arc<AtomicUsize>,
     streams: Arc<AtomicUsize>,
@@ -30,7 +33,10 @@ impl Entry {
     pub(super) fn stub(id: OntologyId) -> Self {
         Self {
             id,
+            header: None,
+            facts: Arc::default(),
             axioms: None,
+            scope: None,
             size: ApproxBytes::ZERO,
             pins: Arc::default(),
             streams: Arc::default(),
@@ -48,6 +54,26 @@ impl Entry {
 
     pub(super) fn axioms(&self) -> Option<&Arc<[Axiom]>> {
         self.axioms.as_ref()
+    }
+
+    /// The axioms, if they are resident and were decoded under `scope`.
+    pub(super) fn axioms_under(&self, scope: ScopeSignature) -> Option<&Arc<[Axiom]>> {
+        self.axioms.as_ref().filter(|_| self.scope == Some(scope))
+    }
+
+    /// The header recorded at admission, once summarized.
+    pub(super) fn header(&self) -> Option<&OntologyHeader> {
+        self.header.as_ref()
+    }
+
+    pub(super) fn facts(&self) -> &Arc<DeclarationFacts> {
+        &self.facts
+    }
+
+    /// Record what the loader's summary read.
+    pub(super) fn summarize(&mut self, header: OntologyHeader, facts: DeclarationFacts) {
+        self.header = Some(header);
+        self.facts = Arc::new(facts);
     }
 
     pub(super) fn size(&self) -> ApproxBytes {
@@ -93,14 +119,21 @@ impl Entry {
             && self.streams.load(Ordering::Acquire) == 0
     }
 
-    /// Hold `axioms` in memory. Returns the bytes newly resident.
-    pub(super) fn install(&mut self, axioms: Arc<[Axiom]>, size: ApproxBytes) -> ApproxBytes {
+    /// Hold `axioms`, decoded under `scope`, in memory. Returns the bytes
+    /// newly resident.
+    pub(super) fn install(
+        &mut self,
+        axioms: Arc<[Axiom]>,
+        size: ApproxBytes,
+        scope: ScopeSignature,
+    ) -> ApproxBytes {
         let added = if self.axioms.is_some() {
             size - self.size
         } else {
             size
         };
         self.axioms = Some(axioms);
+        self.scope = Some(scope);
         self.size = size;
         added
     }

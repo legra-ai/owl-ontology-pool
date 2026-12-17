@@ -8,7 +8,7 @@ use std::{
     },
 };
 
-use owl_structural_model::{OntologyHandle, OntologyPin, RegistryResult};
+use owl_structural_model::{OntologyHandle, OntologyPin};
 
 use super::{ApproxBytes, in_process::Shared};
 use crate::DocumentDigest;
@@ -61,7 +61,7 @@ impl OntologyPin<DocumentDigest> for PoolPin {
         &self.handle
     }
 
-    async fn release(self) -> RegistryResult<(), Self::Error, DocumentDigest> {
+    async fn release(self) -> Result<(), Self::Error> {
         self.unpin().await;
         Ok(())
     }

@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use owl_structural_model::{DocumentSource, ImportIri, OntologyLoader};
+use owl_structural_model::{DocumentSource, ImportIri, NoDeclarations, OntologyLoader};
 
 use super::{FileLocation, LoaderError, LocalLoader};
 
@@ -77,7 +77,7 @@ impl DirectoryIndex {
         let Some(source) = LocalLoader::source_of(path).await? else {
             return Ok(());
         };
-        let opened = match loader.open(&source).await {
+        let opened = match loader.open(&source, NoDeclarations).await {
             Ok(opened) => opened,
             Err(LoaderError::UnsupportedSyntax(_)) => return Ok(()),
             Err(error) => return Err(error),

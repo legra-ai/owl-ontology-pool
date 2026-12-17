@@ -72,6 +72,10 @@ impl GraphHeader {
         &self.subject
     }
 
+    pub(super) fn header(&self) -> &OntologyHeader {
+        &self.header
+    }
+
     pub(super) fn into_header(self) -> OntologyHeader {
         self.header
     }

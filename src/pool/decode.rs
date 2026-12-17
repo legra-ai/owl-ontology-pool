@@ -1,4 +1,4 @@
-//! Decode one document fully into pool storage while hashing it.
+//! Decode one document fully into pool storage after verifying its bytes.
 
 use std::{
     sync::Arc,
@@ -6,69 +6,73 @@ use std::{
 };
 
 use futures_util::StreamExt;
-use owl_structural_model::{
-    Axiom, DocumentSource, OntologyHeader, OntologyLoader, RegistryError, RegistryResult,
+use owl_structural_model::{Axiom, OntologyHandle, OntologyLoader, RegistryError, RegistryResult};
+
+use super::{
+    ApproxBytes,
+    declarations::{ScopeDeclarations, ScopeSignature},
 };
+use crate::{DocumentDigest, digest::AxiomSizer};
 
-use super::ApproxBytes;
-use crate::{DocumentDigest, digest::ContentHasher};
-
-/// One document's decoded content, identity and cost.
+/// One document's decoded axioms, their size, scope and cost.
 pub(super) struct Decoded {
-    header: OntologyHeader,
     axioms: Arc<[Axiom]>,
-    content: DocumentDigest,
     size: ApproxBytes,
+    scope: ScopeSignature,
     took: Duration,
 }
 
 impl Decoded {
-    /// Open `source` through `loader` and pull every axiom into storage.
-    pub(super) async fn open<L: OntologyLoader>(
+    /// Fingerprint the handle's source and fail with
+    /// [`RegistryError::ContentChanged`] before decoding if the bytes are no
+    /// longer the stub's; then pull every axiom, decoded under
+    /// `declarations`, into storage.
+    pub(super) async fn load<L: OntologyLoader>(
         loader: &L,
-        source: &DocumentSource,
+        handle: &OntologyHandle<DocumentDigest>,
+        declarations: ScopeDeclarations,
     ) -> RegistryResult<Self, L::Error, DocumentDigest> {
         let started = Instant::now();
-        let (header, mut stream) = loader
-            .open(source)
+        let source = handle.source();
+        let fingerprint = loader
+            .fingerprint(source)
+            .await
+            .map_err(RegistryError::Source)?;
+        let found = DocumentDigest::of_source(&fingerprint, source);
+        if found != *handle.content() {
+            return Err(RegistryError::ContentChanged {
+                source_doc: Box::new(source.clone()),
+                expected: *handle.content(),
+                found,
+            });
+        }
+        let scope = declarations.signature();
+        let (_, mut stream) = loader
+            .open(source, declarations)
             .await
             .map_err(RegistryError::Source)?
             .into_parts();
-        let mut hasher = ContentHasher::new(&header);
+        let mut sizer = AxiomSizer::default();
         // bounded: one ontology's axioms; this is the pool's storage.
         let mut axioms = Vec::new();
         while let Some(axiom) = stream.next().await {
             let axiom = axiom.map_err(RegistryError::Source)?;
-            hasher.absorb(&axiom);
+            sizer.absorb(&axiom);
             axioms.push(axiom);
         }
-        let (content, size) = hasher.finish();
         Ok(Self {
-            header,
             axioms: axioms.into(),
-            content,
-            size,
+            size: sizer.finish(),
+            scope,
             took: started.elapsed(),
         })
-    }
-
-    pub(super) fn header(&self) -> &OntologyHeader {
-        &self.header
-    }
-
-    pub(super) fn content(&self) -> DocumentDigest {
-        self.content
-    }
-
-    pub(super) fn size(&self) -> ApproxBytes {
-        self.size
     }
 
     pub(super) fn took(&self) -> Duration {
         self.took
     }
 
-    pub(super) fn into_parts(self) -> (OntologyHeader, Arc<[Axiom]>) {
-        (self.header, self.axioms)
+    pub(super) fn into_parts(self) -> (Arc<[Axiom]>, ApproxBytes, ScopeSignature) {
+        (self.axioms, self.size, self.scope)
     }
 }

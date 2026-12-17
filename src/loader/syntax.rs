@@ -27,6 +27,7 @@ impl SyntaxSniffer {
             Some("omn") => Some(DocumentSyntax::Manchester),
             Some("ttl") => Some(DocumentSyntax::Turtle),
             Some("nt") => Some(DocumentSyntax::NTriples),
+            Some("jsonld") => Some(DocumentSyntax::JsonLd),
             Some("rdf" | "rdfs" | "owl" | "xml") => Self::sniff(path).await?,
             _ => None,
         })
