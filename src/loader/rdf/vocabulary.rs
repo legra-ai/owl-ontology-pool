@@ -39,15 +39,4 @@ impl DeclarationType {
             .find(|(iri, _)| *iri == object)
             .map(|(_, kind)| *kind)
     }
-
-    /// The `rdf:type` object that declares `kind`.
-    pub(super) fn iri_of(kind: EntityKind) -> &'static str {
-        Self::TYPES
-            .iter()
-            .find(|(_, declared)| *declared == kind)
-            .map_or_else(
-                || unreachable!("every kind has a declaration type"),
-                |(iri, _)| iri,
-            )
-    }
 }

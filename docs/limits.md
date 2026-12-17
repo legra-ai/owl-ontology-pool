@@ -38,10 +38,14 @@ permalink: /limits/
   closure. An import that is missing, or that relies on vocabulary it never
   declares (for example Dublin Core or SKOS annotation properties used
   without a declaration), still leaves axioms refused.
-- **The RDF mapping cannot wait for a declaration lookup.**
-  `owl-rdf-mapping` 0.0.20 returns futures that are not `Send`, so each
-  axiom is reversed to completion inside one poll. The pool's own context
-  always answers at once; a custom pool whose context has to wait fails the
-  document with `LoaderError::PendingDeclarationLookup`. Adopting
-  `owl-rdf-mapping` 0.0.22 (`DocumentReader`, `Send` futures, a caller
-  declaration lookup) removes this restriction.
+- **RDF ontology annotations are not kept.** The mapper reads them with
+  the header, but the registry's `OntologyHeader` holds only the ontology
+  id and its imports.
+- **The cheap reread check trusts file metadata.** A file whose size,
+  modification time and (on Unix) device, inode and status-change time are
+  all unchanged since a settled digest is not hashed again (see
+  [memory.md](memory.md#reloading-and-verification)). Any write through the
+  filesystem changes the status-change time, so this misses only changes
+  made beneath it (for example a block device edited directly) or, on
+  systems without a status-change time, a same-size rewrite that also
+  restores the modification time. Every other file is hashed in full.

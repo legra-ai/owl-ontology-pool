@@ -98,3 +98,19 @@ async fn changed_bytes_are_refused_before_decoding() {
     ));
     assert_eq!(registry.loader().opens.load(Ordering::Relaxed), opens);
 }
+
+/// A settled digest is reused while the file is untouched, and any rewrite,
+/// even of the same size, is hashed again.
+#[tokio::test]
+async fn a_rewritten_file_is_hashed_again_after_a_settled_digest() {
+    let fixture = Fixture::new();
+    fixture.functional("a.ofn", "a", None, &[], &["A1"]);
+    let loader = fixture.loader();
+    let source = loader.locate(&import("a")).await.unwrap().unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    let first = loader.fingerprint(&source).await.unwrap();
+    assert_eq!(loader.fingerprint(&source).await.unwrap(), first);
+    fixture.functional("a.ofn", "a", None, &[], &["A2"]);
+    let rewritten = loader.fingerprint(&source).await.unwrap();
+    assert_ne!(rewritten, first, "same size, different bytes");
+}

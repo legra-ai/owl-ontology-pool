@@ -1,23 +1,24 @@
-//! RDF syntaxes: one document's graph, reversed to axioms by
-//! `owl-rdf-mapping`.
+//! RDF syntaxes: one document's quads, reversed to axioms by the
+//! `owl-rdf-mapping` document reader.
 //!
-//! `owl_rdf_mapping::read_axiom` reverses one axiom from its main triple by
-//! pattern queries over the document's graph, so each RDF document's triples
-//! are held, indexed, while its axioms are streamed. That graph is the one
-//! bound the mapper inherently needs: one document, never the closure.
-//! Axioms themselves are produced one at a time as the consumer pulls.
+//! Each RDF document is read into a `MemoryQuadIndex` of its default graph:
+//! the one bound the mapper inherently needs, one document and never the
+//! closure. The mapper's `GraphDocumentReader` selects main triples itself,
+//! reads the ontology header first, and yields axioms one at a time as the
+//! consumer pulls.
 //!
 //! Declarations made in the imports closure come from the registry's
-//! declaration context, presented to the mapper as typing triples of the
-//! graph (see `typed_graph`).
+//! declaration context, passed to the mapper as its `DeclarationLookup`
+//! (see `lookup`).
 
 mod declarations;
-mod graph;
+mod generator;
 mod header;
+mod index;
+mod lookup;
 mod mapping;
 mod open;
 mod read;
-mod typed_graph;
 mod vocabulary;
 
 pub(super) use open::RdfDocument;

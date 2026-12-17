@@ -14,6 +14,7 @@ mod owl_xml;
 #[cfg(feature = "rdf-mapping")]
 mod rdf;
 mod refusals;
+mod stamp;
 mod summary;
 mod syntax;
 

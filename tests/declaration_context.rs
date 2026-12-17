@@ -178,3 +178,39 @@ async fn registries_with_different_import_versions_keep_distinct_decodings() {
         two.declarations(&a_two).unwrap().identity()
     );
 }
+
+/// Declares `b#p` an object property, after yielding to the runtime once.
+struct WaitingContext;
+
+impl DeclarationContext for WaitingContext {
+    async fn declared_kinds(
+        &self,
+        entity: &iri_rfc3987::Iri<String>,
+    ) -> Result<owl_structural_model::EntityKinds, owl_structural_model::DeclarationLookupError>
+    {
+        tokio::task::yield_now().await;
+        let kinds = owl_structural_model::EntityKinds::empty();
+        if *entity == iri("b#p") {
+            return Ok(kinds.with(EntityKind::ObjectProperty));
+        }
+        Ok(kinds)
+    }
+}
+
+#[tokio::test]
+async fn a_context_that_waits_types_the_rdf_mapping() {
+    let fixture = closure();
+    let pool = InProcessPool::new(tiny_budget());
+    let registry = fixture.registry(&pool);
+    let resolution = registry.resolve(&import("a")).await.unwrap();
+    let a = member(&resolution, "a");
+    let loader = fixture.loader();
+    let opened = owl_structural_model::OntologyLoader::open(&loader, a.source(), WaitingContext)
+        .await
+        .unwrap();
+    let (header, axioms) = opened.into_parts();
+    assert_eq!(header.imports().count(), 1);
+    let axioms = drain(axioms).await;
+    assert_eq!(axioms.len(), 1, "{axioms:?}");
+    assert!(matches!(axioms[0], Axiom::ObjectPropertyAssertion { .. }));
+}

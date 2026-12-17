@@ -16,7 +16,7 @@ use tokio::sync::OnceCell;
 
 use super::{
     DocumentAxioms, FileLocation, LoaderError, MappingRefusals, directory::DirectoryIndex,
-    fingerprint::FileDigest, summary::StreamedSummary,
+    fingerprint::FileDigests, summary::StreamedSummary,
 };
 use crate::XmlCatalog;
 
@@ -31,7 +31,8 @@ use crate::XmlCatalog;
 /// Documents are decoded by the codecs enabled as Cargo features:
 /// `rdf-xml`, `turtle` (also N-Triples), `json-ld`, `owl-functional` and
 /// `owl-xml`. A document is fingerprinted by the BLAKE3 digest of its
-/// bytes. The RDF syntaxes type entities with the document's own
+/// bytes, re-hashed only when the file's size, modification time or (on
+/// Unix) inode or status-change time changed since a settled digest. The RDF syntaxes type entities with the document's own
 /// declarations and those of the declaration context.
 #[derive(Debug)]
 pub struct LocalLoader {
@@ -39,6 +40,7 @@ pub struct LocalLoader {
     directories: Vec<PathBuf>,
     index: OnceCell<DirectoryIndex>,
     refusals: MappingRefusals,
+    digests: FileDigests,
 }
 
 /// Configures a [`LocalLoader`].
@@ -160,6 +162,7 @@ impl LocalLoaderBuilder {
             directories: self.directories,
             index: OnceCell::new(),
             refusals: self.refusals,
+            digests: FileDigests::default(),
         }
     }
 }
@@ -174,7 +177,7 @@ impl OntologyLoader for LocalLoader {
 
     async fn fingerprint(&self, source: &DocumentSource) -> Result<SourceFingerprint, LoaderError> {
         let file = FileLocation::try_from_location(source.location())?;
-        Ok(FileDigest::of(file.path()).await?.into())
+        Ok(self.digests.of(file.path()).await?.into())
     }
 
     async fn summarize(&self, source: &DocumentSource) -> Result<DocumentSummary, LoaderError> {

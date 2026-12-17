@@ -72,9 +72,19 @@ being read, until the next ontology fits.
 ## Reloading and verification
 
 Reading an evicted ontology reloads it through the same kind of loader that
-found it, from the file recorded in its stub. The file is hashed again
-before anything is decoded: its digest must equal the stub's, or the read
-fails with `ContentChanged`.
+found it, from the file recorded in its stub. The file is verified before
+anything is decoded: its digest must equal the stub's, or the read fails
+with `ContentChanged`.
+
+`LocalLoader` re-hashes the bytes only when the file may have changed. It
+remembers each file's digest with the file's stamp: size, modification
+time and, on Unix, device, inode and status-change time. While the stamp is
+unchanged, the remembered digest stands for the bytes. A digest taken
+within two seconds of the file's last change is never remembered, so a write
+in the same timestamp tick as the hash cannot hide behind an unchanged stamp.
+A loader whose fingerprint is a `SourceValidator` is compared by that
+validator alone; one without a trustworthy cheap check returns a digest of
+the bytes every time.
 
 ## Stub facts
 
@@ -121,6 +131,7 @@ same details, so a test cannot hide a thrash.
 The repository's `integration-tests/fibo` harness loads FIBO `master_2026Q3`
 (183 ontologies, about 13 MiB of axioms) through a registry with a 4 MiB
 budget and reads it in dependency order. On an Apple Silicon laptop it
-resolved in under a second with 89 evictions, read every ontology with 148
-reloads (none twice) and no thrashing, and peaked at 4.9 MiB of axioms: one
-FIBO ontology alone is larger than the budget.
+resolved in about 0.27 s and read all 70,315 axioms in about 0.54 s with
+156 evictions, no reloads and no thrashing; the pool peaked at the 4 MiB
+budget and the process at 39 MiB resident: one FIBO ontology alone is
+larger than the budget and was streamed without being kept.

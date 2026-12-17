@@ -2,43 +2,43 @@
 
 use std::path::Path;
 
+use owl_rdf_mapping::index::MemoryQuadIndex;
 use owl_structural_model::{
-    DeclarationContext, DocumentLocation, DocumentSummary, DocumentSyntax, OpenedDocument,
+    DeclarationContext, DeclarationFacts, DocumentLocation, DocumentSummary, DocumentSyntax,
+    OntologyHeader, OpenedDocument,
 };
 
-use super::{
-    declarations::GraphDeclarations, graph::DocumentGraph, header::GraphHeader,
-    mapping::MappedAxioms, read::GraphReader,
-};
+use super::{header::MappedHeader, mapping::MappedAxioms, read::GraphReader};
 use crate::{DocumentAxioms, LoaderError, MappingRefusals};
 
-/// One RDF document: its graph and its ontology header.
+/// One RDF document: its quad index, header and declarations.
 pub(in crate::loader) struct RdfDocument {
-    graph: DocumentGraph,
-    header: GraphHeader,
+    index: MemoryQuadIndex,
+    header: OntologyHeader,
+    declarations: DeclarationFacts,
     location: DocumentLocation,
 }
 
 impl RdfDocument {
-    /// Read the document at `path` in `syntax` and find its header.
+    /// Read the document at `path` in `syntax` and read its header.
     pub(in crate::loader) async fn read(
         path: &Path,
         location: &DocumentLocation,
         syntax: DocumentSyntax,
     ) -> Result<Self, LoaderError> {
-        let graph = GraphReader::new(path, location).read(syntax).await?;
-        let header = GraphHeader::read(&graph, location)?;
+        let (index, declarations) = GraphReader::new(path, location).read(syntax).await?;
+        let header = MappedHeader::read(&index, location).await?;
         Ok(Self {
-            graph,
+            index,
             header,
+            declarations,
             location: location.clone(),
         })
     }
 
     /// The header and the declared entities, without a declaration context.
-    pub(in crate::loader) fn summary(&self) -> DocumentSummary {
-        let declarations = GraphDeclarations::read(&self.graph, self.header.subject());
-        DocumentSummary::new(self.header.header().clone(), declarations)
+    pub(in crate::loader) fn summary(self) -> DocumentSummary {
+        DocumentSummary::new(self.header, self.declarations)
     }
 
     /// Stream the axioms, typed with the document's own declarations and
@@ -48,14 +48,7 @@ impl RdfDocument {
         refusals: &MappingRefusals,
         declarations: D,
     ) -> OpenedDocument<DocumentAxioms> {
-        let subject = self.header.subject().clone();
-        let axioms = MappedAxioms::new(
-            self.graph,
-            subject,
-            declarations,
-            refusals.clone(),
-            self.location,
-        );
-        OpenedDocument::new(self.header.into_header(), DocumentAxioms::new(axioms))
+        let axioms = MappedAxioms::new(self.index, declarations, refusals.clone(), self.location);
+        OpenedDocument::new(self.header, DocumentAxioms::new(axioms))
     }
 }
