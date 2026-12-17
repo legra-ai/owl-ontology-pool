@@ -1,0 +1,55 @@
+# FIBO imports closure through the registry
+
+Loads the imports closure of the
+[Financial Industry Business Ontology](https://github.com/edmcouncil/fibo)
+through `owl-ontology-pool`'s `SessionRegistry` and `InProcessPool`, with a
+memory budget smaller than FIBO, then reads every ontology in dependency
+order. It asserts that the budget forced eviction, that every content was
+stored once and reloaded at most once, and that no thrash occurred (the
+harness enables `test-assertions`, so a thrash would panic). It prints the
+pool's counters, the time of each phase, the peak resident set size and one
+row per ontology (loads, reloads, approximate size).
+
+The crate is a standalone Cargo workspace. The published crate, its package
+contents and its CI test job do not build it.
+
+## Run
+
+```sh
+cd integration-tests/fibo
+cargo test --release -- --ignored --nocapture
+```
+
+The first run downloads the pinned FIBO commit (about 65 MB) into Cargo's
+integration-test scratch directory (`CARGO_TARGET_TMPDIR`). Set `FIBO_DIR`
+to use an existing FIBO tree, `FIBO_ROOT` to start from another document of
+that tree (default `AboutFIBOProd.rdf`) and `FIBO_BUDGET_MIB` to change the
+budget (default 4 MiB; the closure is about 13 MiB).
+
+## Pipeline
+
+1. **Acquire** FIBO `master_2026Q3`
+   (`2d73435a4419b66b7c9f44cb9763e35fe8ac7890`) with `curl` and `tar`.
+2. **Resolve** from the root document's `file:` IRI. Imports are located
+   through FIBO's `catalog-v001.xml`. Each document is admitted to the pool,
+   which decodes it with `rdf-xml-codec` and `owl-rdf-mapping`, digests it,
+   and evicts least recently used ontologies to stay within the budget.
+3. **Read** every component in dependency order, pulling each ontology's
+   axioms from the pool; evicted ontologies are reloaded and verified.
+
+## Stand-ins for missing imports
+
+FIBO imports the OMG Commons, LCC and MVF ontologies. They are neither in
+the FIBO repository nor in its catalog, and their publisher refuses
+automated downloads. A missing import is a fatal `ImportNotFound` for the
+registry, so the harness wraps the `LocalLoader` in a `StubbingLoader` that
+answers each import the catalog cannot locate with an empty document
+declaring only that ontology IRI. The report lists how many were stubbed.
+
+## Known gaps
+
+- The RDF mapping runs one document at a time, without the declarations of
+  the imported ontologies, so `owl-rdf-mapping` refuses every axiom whose
+  property or class typing is declared elsewhere. The harness counts those
+  refusals by kind (`MappingRefusals::Skip`) instead of failing. Reloads
+  decode again, so refusals are counted once per decode.
