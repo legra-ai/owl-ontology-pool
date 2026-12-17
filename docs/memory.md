@@ -42,9 +42,24 @@ to its reader without being kept.
 An ontology larger than the whole budget is never held whole: every read
 streams its axioms from the file to the reader, one at a time as the reader
 pulls, and only its stub stays. Such reads count as reloads for thrash
-detection, judged against the time a full read took. While a first read
-measures a document, the pool keeps a copy only until it exceeds the
-budget.
+detection, judged against the time a full read took.
+
+## One copy at a time
+
+An ontology occupies memory at most once. Concurrent readers of the same
+decoding (the same digest and, for RDF, the same declaration context) share
+one load: the first reader decodes from the file and fills the copy, later
+readers read that copy as it grows and wait for axioms not yet decoded.
+Nothing is buffered per reader, so readers at different speeds never cause
+a second copy.
+
+The copy counts as resident from its first axiom: each axiom's bytes are
+reserved in the budget, evicting least recently used ontologies if needed,
+before the axiom is kept. When a reservation does not fit, the copy is
+dropped at once and its reservation returned; the loading reader carries on
+streaming from the file, and every other reader reopens the file, skips what
+it has read and streams the rest without keeping anything (counted as a
+reload). A completed copy becomes the resident one without being copied.
 
 ## When eviction happens
 

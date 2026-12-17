@@ -7,15 +7,16 @@ use std::sync::{
 
 use owl_structural_model::Axiom;
 
-use super::{ApproxBytes, thrash::ThrashMonitor};
+use super::{ApproxBytes, flight::Flight, thrash::ThrashMonitor};
 
 /// The axioms of one (content, context) while resident, and the counters
 /// that outlive eviction.
 #[derive(Debug, Default)]
 pub(super) struct Decoding {
-    axioms: Option<Arc<[Axiom]>>,
+    axioms: Option<Arc<Vec<Axiom>>>,
     size: ApproxBytes,
     oversized: bool,
+    flight: Option<Arc<Flight>>,
     streams: Arc<AtomicUsize>,
     last_used: u64,
     loads: u32,
@@ -24,12 +25,21 @@ pub(super) struct Decoding {
 }
 
 impl Decoding {
-    pub(super) fn axioms(&self) -> Option<&Arc<[Axiom]>> {
+    pub(super) fn axioms(&self) -> Option<&Arc<Vec<Axiom>>> {
         self.axioms.as_ref()
     }
 
     pub(super) fn size(&self) -> ApproxBytes {
         self.size
+    }
+
+    /// The load in flight, which concurrent readers share.
+    pub(super) fn flight(&self) -> Option<&Arc<Flight>> {
+        self.flight.as_ref()
+    }
+
+    pub(super) fn set_flight(&mut self, flight: Option<Arc<Flight>>) {
+        self.flight = flight;
     }
 
     /// Larger than the budget: never resident, always streamed through.
@@ -82,7 +92,7 @@ impl Decoding {
 
     /// Hold `axioms` in memory, replacing any resident copy. Returns the
     /// bytes of the replaced copy.
-    pub(super) fn install(&mut self, axioms: Arc<[Axiom]>, size: ApproxBytes) -> ApproxBytes {
+    pub(super) fn install(&mut self, axioms: Arc<Vec<Axiom>>, size: ApproxBytes) -> ApproxBytes {
         let freed = self.evict();
         self.axioms = Some(axioms);
         self.size = size;

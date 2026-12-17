@@ -45,9 +45,3 @@ permalink: /limits/
   document with `LoaderError::PendingDeclarationLookup`. Adopting
   `owl-rdf-mapping` 0.0.22 (`DocumentReader`, `Send` futures, a caller
   declaration lookup) removes this restriction.
-- **Concurrent first reads decode twice.** Two readers of the same
-  non-resident ontology each decode it from the file; the copy that
-  finishes last is kept.
-- **A first read briefly holds up to one budget's worth of axioms** in a
-  copy that is not yet counted as resident, while it finds out whether the
-  ontology fits.
