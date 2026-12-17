@@ -32,10 +32,12 @@ budget (default 4 MiB; the closure is about 13 MiB).
    (`2d73435a4419b66b7c9f44cb9763e35fe8ac7890`) with `curl` and `tar`.
 2. **Resolve** from the root document's `file:` IRI. Imports are located
    through FIBO's `catalog-v001.xml`. Each document is admitted to the pool,
-   which decodes it with `rdf-xml-codec` and `owl-rdf-mapping`, digests it,
-   and evicts least recently used ontologies to stay within the budget.
-3. **Read** every component in dependency order, pulling each ontology's
-   axioms from the pool; evicted ontologies are reloaded and verified.
+   which hashes its bytes and records a stub with its header and declared
+   entities. No axiom is decoded.
+3. **Read** every component in dependency order. The pool decodes each
+   ontology with `rdf-xml-codec` and `owl-rdf-mapping`, typed by the
+   declarations of its imports closure taken from the stubs, and evicts
+   least recently used ontologies to stay within the budget.
 
 ## Stand-ins for missing imports
 
@@ -48,8 +50,11 @@ declaring only that ontology IRI. The report lists how many were stubbed.
 
 ## Known gaps
 
-- The RDF mapping runs one document at a time, without the declarations of
-  the imported ontologies, so `owl-rdf-mapping` refuses every axiom whose
-  property or class typing is declared elsewhere. The harness counts those
-  refusals by kind (`MappingRefusals::Skip`) instead of failing. Reloads
-  decode again, so refusals are counted once per decode.
+- `owl-rdf-mapping` still refuses axioms whose typing is declared nowhere in
+  the closure: in the stubbed OMG Commons, LCC and MVF imports, or in
+  vocabularies used without declarations. The harness counts those refusals
+  by kind (`MappingRefusals::Skip`) instead of failing. Reloads decode again,
+  so refusals are counted once per decode.
+- `FBC/FunctionalEntities/MarketsIndividuals/` alone decodes to about
+  24 MiB, more than the default budget, so the peak exceeds the budget
+  while it is read.

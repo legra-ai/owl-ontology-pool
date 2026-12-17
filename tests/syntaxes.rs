@@ -110,3 +110,28 @@ async fn turtle_matches_functional() {
         root_axioms(&reference, "x").await
     );
 }
+
+#[cfg(all(feature = "owl-functional", feature = "json-ld"))]
+#[tokio::test]
+async fn json_ld_matches_functional() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "x.jsonld",
+        &format!(
+            "{{\"@context\": {{\"owl\": \"http://www.w3.org/2002/07/owl#\", \
+             \"rdfs\": \"http://www.w3.org/2000/01/rdf-schema#\"}},\n\
+             \"@graph\": [\n\
+             {{\"@id\": \"{EX}x\", \"@type\": \"owl:Ontology\", \
+             \"owl:versionIRI\": {{\"@id\": \"{EX}x/1\"}}, \"owl:imports\": {{\"@id\": \"{EX}b\"}}}},\n\
+             {{\"@id\": \"{EX}x#A\", \"@type\": \"owl:Class\"}},\n\
+             {{\"@id\": \"{EX}x#B\", \"@type\": \"owl:Class\", \
+             \"rdfs:subClassOf\": {{\"@id\": \"{EX}x#A\"}}}}\n]}}\n"
+        ),
+    );
+    let reference = Fixture::new();
+    reference.write("x.ofn", &functional());
+    assert_eq!(
+        root_axioms(&fixture, "x").await,
+        root_axioms(&reference, "x").await
+    );
+}

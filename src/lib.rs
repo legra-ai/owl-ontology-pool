@@ -14,7 +14,7 @@ pub use loader::{
 };
 pub use pool::{
     ApproxBytes, ContentReport, InProcessPool, MemoryBudget, PoolAxioms, PoolPin, PoolStats,
-    ThrashPolicy,
+    ScopeDeclarations, ThrashPolicy,
 };
 pub use registry::{SessionRegistry, SessionRegistryBuilder, VersionPin};
 

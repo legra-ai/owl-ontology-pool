@@ -3,6 +3,7 @@
 mod axioms;
 mod directory;
 mod error;
+mod fingerprint;
 #[cfg(feature = "owl-functional")]
 mod functional;
 mod local;
@@ -13,6 +14,7 @@ mod owl_xml;
 #[cfg(feature = "rdf-mapping")]
 mod rdf;
 mod refusals;
+mod summary;
 mod syntax;
 
 pub use axioms::DocumentAxioms;

@@ -176,3 +176,13 @@ async fn a_root_can_be_named_by_its_file() {
         Some(&iri("a"))
     );
 }
+
+#[tokio::test]
+async fn a_missing_root_is_not_a_missing_import() {
+    let fixture = Fixture::new();
+    fixture.functional("a.ofn", "a", None, &[], &["A"]);
+    match fixture.registry(&pool()).resolve(&import("nowhere")).await {
+        Err(RegistryError::RootNotFound { root }) => assert_eq!(*root, import("nowhere")),
+        other => panic!("expected RootNotFound, got {other:?}"),
+    }
+}

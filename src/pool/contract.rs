@@ -5,7 +5,7 @@ use owl_structural_model::{
     Residency,
 };
 
-use super::{InProcessPool, PoolAxioms, PoolPin};
+use super::{InProcessPool, PoolAxioms, PoolPin, ScopeDeclarations};
 use crate::DocumentDigest;
 
 impl OntologyPool for InProcessPool {
@@ -16,6 +16,7 @@ impl OntologyPool for InProcessPool {
         Self: 'p,
         E: 'p;
     type Pin = PoolPin;
+    type Declarations = ScopeDeclarations;
 
     fn admit<L: OntologyLoader>(
         &self,
@@ -26,13 +27,33 @@ impl OntologyPool for InProcessPool {
         self.admit_source(loader, source)
     }
 
+    fn declarations<'h>(
+        &self,
+        scope: impl IntoIterator<Item = &'h OntologyHandle<Self::ContentId>>,
+    ) -> ScopeDeclarations {
+        let state = self.shared().lock();
+        // bounded: one entry per ontology of the caller's scope.
+        let facts = scope
+            .into_iter()
+            .filter_map(|handle| {
+                let content = *handle.content();
+                state
+                    .get(&content)
+                    .map(|entry| (content, std::sync::Arc::clone(entry.facts())))
+            })
+            .collect();
+        drop(state);
+        ScopeDeclarations::new(facts)
+    }
+
     fn axioms<'p, L: OntologyLoader>(
         &'p self,
         loader: &'p L,
         handle: &'p OntologyHandle<Self::ContentId>,
+        declarations: ScopeDeclarations,
     ) -> impl Future<Output = RegistryResult<Self::Axioms<'p, L::Error>, L::Error, Self::ContentId>> + Send
     {
-        self.stream_axioms(loader, handle)
+        self.stream_axioms(loader, handle, declarations)
     }
 
     fn residency(&self, handle: &OntologyHandle<Self::ContentId>) -> Residency {

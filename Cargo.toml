@@ -12,11 +12,13 @@ categories = ["science", "caching"]
 include = ["/src", "/tests", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE"]
 
 [features]
-default = ["rdf-xml", "turtle", "owl-functional", "owl-xml"]
+default = ["rdf-xml", "turtle", "json-ld", "owl-functional", "owl-xml"]
 # RDF/XML documents, reversed to axioms by owl-rdf-mapping.
 rdf-xml = ["dep:rdf-xml-codec", "rdf-mapping"]
 # Turtle and N-Triples documents, reversed to axioms by owl-rdf-mapping.
 turtle = ["dep:rdf-turtle-codec", "rdf-mapping"]
+# JSON-LD documents, reversed to axioms by owl-rdf-mapping.
+json-ld = ["dep:rdf-jsonld-codec", "rdf-mapping"]
 # OWL 2 Functional-Style Syntax documents.
 owl-functional = ["dep:owl-functional-codec"]
 # OWL 2 XML Serialization documents.
@@ -35,9 +37,10 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 iri-rfc3987 = "0.3.22"
 owl-functional-codec = { version = "0.0.3", optional = true }
 owl-rdf-mapping = { version = "0.0.20", optional = true }
-owl-structural-model = "2.3.31"
+owl-structural-model = "2.3.32"
 owl-xml-codec = { version = "0.0.5", optional = true }
 quick-xml = "0.42"
+rdf-jsonld-codec = { version = "0.0.1", optional = true }
 rdf-structural-model = { version = "0.7.33", optional = true }
 rdf-turtle-codec = { version = "0.0.2", optional = true }
 rdf-xml-codec = { version = "0.0.7", optional = true }

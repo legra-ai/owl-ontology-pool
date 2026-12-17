@@ -84,6 +84,7 @@ println!("{}", pool.stats());
 | --- | --- | --- |
 | `rdf-xml` | yes | RDF/XML (`.rdf`, `.owl`), via `rdf-xml-codec` and `owl-rdf-mapping` |
 | `turtle` | yes | Turtle (`.ttl`) and N-Triples (`.nt`), via `rdf-turtle-codec` and `owl-rdf-mapping` |
+| `json-ld` | yes | JSON-LD (`.jsonld`), via `rdf-jsonld-codec` and `owl-rdf-mapping` |
 | `owl-functional` | yes | OWL Functional-Style Syntax (`.ofn`), via `owl-functional-codec` |
 | `owl-xml` | yes | OWL/XML (`.owx`), via `owl-xml-codec` |
 | `test-assertions` | no | Panics on thrashing and on pins released only by `Drop`, for test builds |

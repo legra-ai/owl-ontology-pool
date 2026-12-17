@@ -30,6 +30,13 @@ async fn release_and_drop_are_counted_apart() {
         .await
         .unwrap()
         .into_parts();
+    assert_eq!(
+        pool.residency(&handle_a),
+        Residency::Evicted,
+        "admission records the stub only"
+    );
+    let context = pool.declarations([]);
+    drop(drain(pool.axioms(&loader, &handle_a, context).await.unwrap()).await);
     assert_eq!(pool.residency(&handle_a), Residency::Resident, "pinned");
 
     pin_b.release().await.unwrap();
@@ -66,7 +73,7 @@ async fn alternating_reloads_under_a_tiny_budget_thrash() {
     let run = tokio::spawn(async move {
         for round in 0..1_000_000_u32 {
             let handle = &handles[(round % 2) as usize];
-            match pool.axioms(&*loader, handle).await {
+            match pool.axioms(&*loader, handle, pool.declarations([])).await {
                 Ok(stream) => drop(drain(stream).await),
                 Err(error) => return Some(error),
             }

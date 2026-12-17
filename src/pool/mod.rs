@@ -3,6 +3,7 @@
 mod admit;
 mod budget;
 mod contract;
+mod declarations;
 mod decode;
 mod entry;
 mod eviction;
@@ -15,6 +16,7 @@ mod stream;
 mod thrash;
 
 pub use budget::{ApproxBytes, MemoryBudget};
+pub use declarations::ScopeDeclarations;
 pub use in_process::InProcessPool;
 pub use pin::PoolPin;
 pub use stats::{ContentReport, PoolStats};

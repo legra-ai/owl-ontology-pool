@@ -89,6 +89,7 @@ for content in pool.contents() {
 
 | Error | Meaning | What to do |
 | --- | --- | --- |
+| `RootNotFound` | The ontology you asked for has no catalog entry, file or directory document | Check the IRI, or add a catalog entry or directory |
 | `ImportNotFound` | No catalog entry, file or directory document for an import | Add a catalog entry or directory |
 | `Source(AmbiguousImport)` | Several documents in your directories declare the imported IRI | Add a `VersionPin`, or a catalog entry |
 | `ContentChanged` | A file changed after it was first loaded | Resolve again with a new registry |

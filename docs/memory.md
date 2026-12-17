@@ -8,17 +8,16 @@ permalink: /memory/
 
 ## One copy per content
 
-When a registry admits a document, the pool reads it completely, computes
-its digest (BLAKE3-256) and keeps the axioms under that digest. If another
-registry admits a document with the same digest, nothing is stored again; the
-second registry simply gets a handle to the same copy.
+When a registry admits a document, the loader hashes the file's bytes
+(BLAKE3-256) and the pool derives the document's digest from that hash and
+the file format. If the pool already knows that digest, nothing more is
+read: the second registry simply gets a handle to the same stub. Otherwise
+the pool reads the document's header and the entities it declares, and
+records them in a stub. No axiom is decoded during resolution.
 
-The digest covers what the document *says*: its ontology IRI and version
-IRI, its imports in order, and its axioms in order. The library's contract
-hands the pool decoded axioms, not file bytes, so the digest is computed over
-a canonical encoding of those axioms. Byte-identical copies of a document
-therefore share memory. So do copies that differ only in formatting, as long
-as they decode to the same statements in the same order.
+Axioms are decoded on the first read and kept under the digest.
+Byte-identical copies of a document therefore share memory wherever they
+are; copies that differ only in formatting do not.
 
 ## The budget
 
@@ -43,8 +42,16 @@ being read, until the next ontology fits.
 
 Reading an evicted ontology reloads it through the same kind of loader that
 found it, from the file recorded in its stub. Only one reload of the same
-content runs at a time; other readers wait for it. The reloaded content's
-digest must equal the stub's, or the read fails with `ContentChanged`.
+content runs at a time; other readers wait for it. The file is hashed again
+before anything is decoded: its digest must equal the stub's, or the read
+fails with `ContentChanged`.
+
+## Stub facts
+
+A stub keeps the entities its ontology declares, with their kinds. They
+survive eviction and form the declaration context an RDF document of the
+same closure is decoded under, so typing a property declared in an evicted
+import never reloads that import.
 
 ## Pins
 

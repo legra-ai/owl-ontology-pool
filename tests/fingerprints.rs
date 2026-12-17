@@ -1,0 +1,100 @@
+//! Admission deduplicates by fingerprint before reading any further.
+
+mod common;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use common::{Fixture, import};
+use owl_ontology_pool::{InProcessPool, LoaderError, LocalLoader, MemoryBudget, SessionRegistry};
+use owl_structural_model::{
+    DeclarationContext, DocumentSource, DocumentSummary, ImportIri, OntologyLoader,
+    OntologyRegistry, OpenedDocument, RegistryError, SourceFingerprint,
+};
+
+/// A local loader that counts summaries and opens.
+struct Counting {
+    inner: LocalLoader,
+    summaries: AtomicUsize,
+    opens: AtomicUsize,
+}
+
+impl OntologyLoader for Counting {
+    type Error = LoaderError;
+    type Axioms<D: DeclarationContext + 'static> = owl_ontology_pool::DocumentAxioms;
+
+    async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
+        self.inner.locate(import).await
+    }
+
+    async fn fingerprint(&self, source: &DocumentSource) -> Result<SourceFingerprint, LoaderError> {
+        self.inner.fingerprint(source).await
+    }
+
+    async fn summarize(&self, source: &DocumentSource) -> Result<DocumentSummary, LoaderError> {
+        self.summaries.fetch_add(1, Ordering::Relaxed);
+        self.inner.summarize(source).await
+    }
+
+    async fn open<D: DeclarationContext + 'static>(
+        &self,
+        source: &DocumentSource,
+        declarations: D,
+    ) -> Result<OpenedDocument<Self::Axioms<D>>, LoaderError> {
+        self.opens.fetch_add(1, Ordering::Relaxed);
+        self.inner.open(source, declarations).await
+    }
+}
+
+fn counting(fixture: &Fixture) -> Counting {
+    Counting {
+        inner: fixture.loader(),
+        summaries: AtomicUsize::new(0),
+        opens: AtomicUsize::new(0),
+    }
+}
+
+#[tokio::test]
+async fn identical_bytes_elsewhere_are_admitted_without_summarizing_or_decoding() {
+    let first = Fixture::new();
+    let second = Fixture::new();
+    for fixture in [&first, &second] {
+        fixture.functional("a.ofn", "a", None, &[], &["A"]);
+    }
+    let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
+    let one = SessionRegistry::builder(pool.clone(), counting(&first)).build();
+    let two = SessionRegistry::builder(pool.clone(), counting(&second)).build();
+    one.resolve(&import("a")).await.unwrap();
+    two.resolve(&import("a")).await.unwrap();
+    assert_eq!(one.loader().summaries.load(Ordering::Relaxed), 1);
+    assert_eq!(two.loader().summaries.load(Ordering::Relaxed), 0);
+    assert_eq!(two.loader().opens.load(Ordering::Relaxed), 0);
+    assert_eq!(pool.stats().deduplicated(), 1);
+    assert_eq!(pool.stats().loads(), 0);
+}
+
+#[tokio::test]
+async fn changed_bytes_are_refused_before_decoding() {
+    let fixture = Fixture::new();
+    let path = fixture.functional("a.ofn", "a", None, &[], &["A"]);
+    let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
+    let registry = SessionRegistry::builder(pool.clone(), counting(&fixture)).build();
+    let resolution = registry.resolve(&import("a")).await.unwrap();
+    let handle = resolution
+        .graph()
+        .root_component()
+        .members()
+        .next()
+        .unwrap()
+        .clone();
+    let opens = registry.loader().opens.load(Ordering::Relaxed);
+    std::fs::write(
+        &path,
+        common::OntologyText::functional("a", None, &[], &["B"]),
+    )
+    .unwrap();
+    assert!(matches!(
+        registry.axioms(&handle).await,
+        Err(RegistryError::ContentChanged { .. })
+    ));
+    assert_eq!(registry.loader().opens.load(Ordering::Relaxed), opens);
+}

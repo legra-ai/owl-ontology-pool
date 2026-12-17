@@ -25,8 +25,15 @@ async fn two_registries_share_one_copy_per_content() {
         fixture.functional("b.ofn", "b", None, &[], &["B1"]);
     }
     let pool = InProcessPool::new(MemoryBudget::mebibytes(64));
-    let one = first.registry(&pool).resolve(&import("a")).await.unwrap();
-    let two = second.registry(&pool).resolve(&import("a")).await.unwrap();
+    let (first, second) = (first.registry(&pool), second.registry(&pool));
+    let one = first.resolve(&import("a")).await.unwrap();
+    let two = second.resolve(&import("a")).await.unwrap();
+    assert_eq!(pool.stats().loads(), 0, "resolution decodes no axioms");
+    for (registry, resolution) in [(&first, &one), (&second, &two)] {
+        for handle in handles(resolution) {
+            drain(registry.axioms(&handle).await.unwrap()).await;
+        }
+    }
 
     let digests = |r| handles(r).iter().map(|h| *h.content()).collect::<Vec<_>>();
     assert_eq!(
@@ -66,6 +73,10 @@ async fn evicted_ontologies_reload_once_in_dependency_order() {
         counts.push(drain(registry.axioms(handle).await.unwrap()).await.len());
     }
     assert_eq!(counts, [2, 1, 1], "dependency order: c, b, a");
+    assert_eq!((pool.stats().loads(), pool.stats().reloads()), (3, 0));
+    for handle in &handles {
+        drain(registry.axioms(handle).await.unwrap()).await;
+    }
     let stats = pool.stats();
     assert_eq!((stats.loads(), stats.reloads()), (3, 3));
     assert!(stats.evictions() >= 5);
