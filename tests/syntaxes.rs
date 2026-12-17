@@ -1,0 +1,112 @@
+//! Every enabled codec yields the same header and axioms for one ontology.
+
+mod common;
+
+use common::{EX, Fixture, drain, import, iri};
+use owl_ontology_pool::{InProcessPool, MemoryBudget};
+use owl_structural_model::{Axiom, OntologyRegistry};
+
+/// Resolve `root` (which imports `b`) and return its axioms.
+async fn root_axioms(fixture: &Fixture, root: &str) -> Vec<Axiom> {
+    fixture.functional("b.ofn", "b", None, &[], &[]);
+    let registry = fixture.registry(&InProcessPool::new(MemoryBudget::mebibytes(16)));
+    let resolution = registry.resolve(&import(root)).await.unwrap();
+    let root = resolution
+        .graph()
+        .root_component()
+        .members()
+        .next()
+        .unwrap()
+        .clone();
+    assert_eq!(root.id().ontology_iri(), Some(&iri("x")));
+    assert_eq!(root.id().version_iri(), Some(&iri("x/1")));
+    assert_eq!(resolution.graph().components_in_dependency_order().len(), 2);
+    let mut axioms = drain(registry.axioms(&root).await.unwrap()).await;
+    axioms.sort_by_key(|axiom| format!("{axiom:?}"));
+    axioms
+}
+
+fn functional() -> String {
+    format!(
+        "Prefix(:=<{EX}x#>)\nOntology(<{EX}x> <{EX}x/1>\nImport(<{EX}b>)\n\
+         Declaration(Class(:A))\nDeclaration(Class(:B))\nSubClassOf(:B :A)\n)\n"
+    )
+}
+
+#[cfg(feature = "owl-functional")]
+#[tokio::test]
+async fn functional_syntax() {
+    let fixture = Fixture::new();
+    fixture.write("x.ofn", &functional());
+    assert_eq!(root_axioms(&fixture, "x").await.len(), 3);
+}
+
+#[cfg(all(feature = "owl-functional", feature = "owl-xml"))]
+#[tokio::test]
+async fn owl_xml_matches_functional() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "x.owx",
+        &format!(
+            "<?xml version=\"1.0\"?>\n<Ontology xmlns=\"http://www.w3.org/2002/07/owl#\" \
+             ontologyIRI=\"{EX}x\" versionIRI=\"{EX}x/1\">\n<Import>{EX}b</Import>\n\
+             <Declaration><Class IRI=\"{EX}x#A\"/></Declaration>\n\
+             <Declaration><Class IRI=\"{EX}x#B\"/></Declaration>\n\
+             <SubClassOf><Class IRI=\"{EX}x#B\"/><Class IRI=\"{EX}x#A\"/></SubClassOf>\n\
+             </Ontology>\n"
+        ),
+    );
+    let reference = Fixture::new();
+    reference.write("x.ofn", &functional());
+    assert_eq!(
+        root_axioms(&fixture, "x").await,
+        root_axioms(&reference, "x").await
+    );
+}
+
+#[cfg(all(feature = "owl-functional", feature = "rdf-xml"))]
+#[tokio::test]
+async fn rdf_xml_matches_functional() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "x.rdf",
+        &format!(
+            "<?xml version=\"1.0\"?>\n<rdf:RDF \
+             xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" \
+             xmlns:rdfs=\"http://www.w3.org/2000/01/rdf-schema#\" \
+             xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n\
+             <owl:Ontology rdf:about=\"{EX}x\"><owl:versionIRI rdf:resource=\"{EX}x/1\"/>\
+             <owl:imports rdf:resource=\"{EX}b\"/></owl:Ontology>\n\
+             <owl:Class rdf:about=\"{EX}x#A\"/>\n\
+             <owl:Class rdf:about=\"{EX}x#B\"><rdfs:subClassOf rdf:resource=\"{EX}x#A\"/></owl:Class>\n\
+             </rdf:RDF>\n"
+        ),
+    );
+    let reference = Fixture::new();
+    reference.write("x.ofn", &functional());
+    assert_eq!(
+        root_axioms(&fixture, "x").await,
+        root_axioms(&reference, "x").await
+    );
+}
+
+#[cfg(all(feature = "owl-functional", feature = "turtle"))]
+#[tokio::test]
+async fn turtle_matches_functional() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "x.ttl",
+        &format!(
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+             @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+             <{EX}x> a owl:Ontology ; owl:versionIRI <{EX}x/1> ; owl:imports <{EX}b> .\n\
+             <{EX}x#A> a owl:Class .\n<{EX}x#B> a owl:Class ; rdfs:subClassOf <{EX}x#A> .\n"
+        ),
+    );
+    let reference = Fixture::new();
+    reference.write("x.ofn", &functional());
+    assert_eq!(
+        root_axioms(&fixture, "x").await,
+        root_axioms(&reference, "x").await
+    );
+}

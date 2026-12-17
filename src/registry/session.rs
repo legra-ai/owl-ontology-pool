@@ -1,0 +1,64 @@
+//! What one registry has resolved so far.
+
+use std::collections::HashMap;
+
+use owl_structural_model::{DocumentSource, ImportIri, OntologyHandle};
+
+use super::VersionPin;
+use crate::DocumentDigest;
+
+/// A resolved document: its handle and the imports its header declares.
+#[derive(Debug, Clone)]
+pub(super) struct Resolved {
+    pub(super) handle: OntologyHandle<DocumentDigest>,
+    pub(super) imports: Vec<ImportIri>,
+}
+
+/// The registry's pins: requested versions, and every import IRI already
+/// resolved, which keeps resolving to the same document for the session.
+#[derive(Debug, Default)]
+pub(super) struct Session {
+    // bounded: one entry per requested pin.
+    requested: HashMap<ImportIri, ImportIri>,
+    // bounded: one entry per import IRI of the closures resolved.
+    pinned: HashMap<ImportIri, Resolved>,
+    // bounded: one entry per document of the closures resolved.
+    by_source: HashMap<DocumentSource, Resolved>,
+}
+
+impl Session {
+    pub(super) fn with_pins(pins: impl IntoIterator<Item = VersionPin>) -> Self {
+        Self {
+            requested: pins
+                .into_iter()
+                .map(|pin| (pin.ontology().clone(), pin.version().clone()))
+                .collect(),
+            ..Self::default()
+        }
+    }
+
+    /// The document `import` already resolved to in this session.
+    pub(super) fn pinned(&self, import: &ImportIri) -> Option<Resolved> {
+        self.pinned.get(import).cloned()
+    }
+
+    /// The IRI to locate for `import`: its requested version, or itself.
+    pub(super) fn effective<'a>(&'a self, import: &'a ImportIri) -> &'a ImportIri {
+        self.requested.get(import).unwrap_or(import)
+    }
+
+    /// A document already admitted from `source`.
+    pub(super) fn admitted(&self, source: &DocumentSource) -> Option<Resolved> {
+        self.by_source.get(source).cloned()
+    }
+
+    /// Pin `import` to `resolved` for the rest of the session.
+    pub(super) fn pin(&mut self, import: ImportIri, resolved: &Resolved) {
+        self.by_source
+            .entry(resolved.handle.source().clone())
+            .or_insert_with(|| resolved.clone());
+        self.pinned
+            .entry(import)
+            .or_insert_with(|| resolved.clone());
+    }
+}

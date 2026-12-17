@@ -1,0 +1,151 @@
+//! The loader over local catalogs and directories.
+
+use std::path::{Path, PathBuf};
+
+#[cfg(any(
+    feature = "owl-functional",
+    feature = "owl-xml",
+    feature = "rdf-mapping"
+))]
+use owl_structural_model::DocumentSyntax;
+use owl_structural_model::{DocumentSource, ImportIri, OntologyLoader, OpenedDocument};
+use tokio::sync::OnceCell;
+
+use super::{
+    DocumentAxioms, FileLocation, LoaderError, MappingRefusals, directory::DirectoryIndex,
+};
+use crate::XmlCatalog;
+
+/// An [`OntologyLoader`] over local files.
+///
+/// It locates an import IRI, in this order, as a `file:` IRI naming an
+/// existing file, through its XML catalogs (first entry wins), then by the
+/// ontology and version IRIs that documents in its directories declare.
+/// A directory IRI declared by several documents is an
+/// [`LoaderError::AmbiguousImport`]; pin a version IRI instead.
+///
+/// Documents are decoded by the codecs enabled as Cargo features:
+/// `rdf-xml`, `turtle` (also N-Triples), `owl-functional` and `owl-xml`.
+#[derive(Debug)]
+pub struct LocalLoader {
+    catalogs: Vec<XmlCatalog>,
+    directories: Vec<PathBuf>,
+    index: OnceCell<DirectoryIndex>,
+    refusals: MappingRefusals,
+}
+
+/// Configures a [`LocalLoader`].
+#[derive(Debug, Default)]
+pub struct LocalLoaderBuilder {
+    catalogs: Vec<XmlCatalog>,
+    directories: Vec<PathBuf>,
+    refusals: MappingRefusals,
+}
+
+impl LocalLoader {
+    /// Start configuring a loader.
+    #[must_use]
+    pub fn builder() -> LocalLoaderBuilder {
+        LocalLoaderBuilder::default()
+    }
+
+    pub(super) fn catalogs(&self) -> impl Iterator<Item = &XmlCatalog> {
+        self.catalogs.iter()
+    }
+
+    pub(super) async fn index(&self) -> Result<&DirectoryIndex, LoaderError> {
+        self.index
+            .get_or_try_init(|| DirectoryIndex::scan(self, &self.directories))
+            .await
+    }
+
+    /// The source for a local file, with its syntax detected.
+    pub(super) async fn source_of(path: &Path) -> Result<Option<DocumentSource>, LoaderError> {
+        let Some(syntax) = super::syntax::SyntaxSniffer::detect(path).await? else {
+            return Ok(None);
+        };
+        let location = FileLocation::try_from_path(path)?.location()?;
+        Ok(Some(DocumentSource::new(location, syntax)))
+    }
+
+    async fn open_source(
+        &self,
+        source: &DocumentSource,
+    ) -> Result<OpenedDocument<DocumentAxioms>, LoaderError> {
+        let location = source.location();
+        let file = FileLocation::try_from_location(location)?;
+        let path = file.path();
+        match source.syntax() {
+            #[cfg(feature = "owl-functional")]
+            DocumentSyntax::Functional => {
+                super::functional::FunctionalDocument::open(path, location).await
+            }
+            #[cfg(feature = "owl-xml")]
+            DocumentSyntax::OwlXml => super::owl_xml::OwlXmlDocument::open(path, location).await,
+            #[cfg(feature = "rdf-xml")]
+            DocumentSyntax::RdfXml => {
+                super::rdf::RdfDocument::open_rdf_xml(path, location, &self.refusals).await
+            }
+            #[cfg(feature = "turtle")]
+            DocumentSyntax::Turtle | DocumentSyntax::NTriples => {
+                super::rdf::RdfDocument::open_turtle(path, location, &self.refusals).await
+            }
+            other => {
+                let _ = (path, &self.refusals);
+                Err(LoaderError::UnsupportedSyntax(other))
+            }
+        }
+    }
+}
+
+impl LocalLoaderBuilder {
+    /// Resolve imports through `catalog`, after earlier catalogs.
+    #[must_use]
+    pub fn catalog(mut self, catalog: XmlCatalog) -> Self {
+        self.catalogs.push(catalog);
+        self
+    }
+
+    /// Resolve imports by the ontology and version IRIs declared by the
+    /// documents under `directory`, searched recursively.
+    #[must_use]
+    pub fn directory(mut self, directory: impl Into<PathBuf>) -> Self {
+        self.directories.push(directory.into());
+        self
+    }
+
+    /// What a refusal of the RDF mapping does; [`MappingRefusals::Fail`] by
+    /// default.
+    #[must_use]
+    pub fn mapping_refusals(mut self, refusals: MappingRefusals) -> Self {
+        self.refusals = refusals;
+        self
+    }
+
+    /// The configured loader.
+    #[must_use]
+    pub fn build(self) -> LocalLoader {
+        LocalLoader {
+            catalogs: self.catalogs,
+            directories: self.directories,
+            index: OnceCell::new(),
+            refusals: self.refusals,
+        }
+    }
+}
+
+impl OntologyLoader for LocalLoader {
+    type Error = LoaderError;
+    type Axioms = DocumentAxioms;
+
+    async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
+        self.find(import).await
+    }
+
+    async fn open(
+        &self,
+        source: &DocumentSource,
+    ) -> Result<OpenedDocument<DocumentAxioms>, LoaderError> {
+        self.open_source(source).await
+    }
+}
