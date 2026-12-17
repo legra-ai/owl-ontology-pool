@@ -96,10 +96,19 @@ impl<D: DeclarationContext + 'static> Producer<D> {
         }
     }
 
+    /// The tally kind of a refusal: its variant, without the entity it
+    /// names.
     fn kind(error: &MappingError) -> String {
         match error {
             MappingError::PropertyTyping { .. } => {
                 "property typing required or conflicting".to_owned()
+            }
+            MappingError::ClassTyping(_) => "class declaration required or conflicting".to_owned(),
+            MappingError::DatatypeTyping(_) => {
+                "datatype declaration required or conflicting".to_owned()
+            }
+            MappingError::Ambiguous(_) => {
+                "ambiguous RDF mapping: multiple distinct values".to_owned()
             }
             other => other.to_string(),
         }
