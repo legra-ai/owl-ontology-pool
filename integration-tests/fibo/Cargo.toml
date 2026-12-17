@@ -1,0 +1,23 @@
+[package]
+name = "owl-ontology-pool-fibo"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99.1"
+description = "Load the FIBO imports closure through the ontology registry under a memory budget"
+license = "Apache-2.0"
+publish = false
+
+# A standalone workspace: the published crate's workspace, CI test job and
+# package contents stay unaffected.
+[workspace]
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+iri-rfc3987 = "0.3.22"
+nix = { version = "0.32", default-features = false, features = ["resource"] }
+owl-ontology-pool = { path = "../..", features = ["test-assertions"] }
+owl-structural-model = "2.3.31"
+tokio = { version = "1", features = ["fs", "macros", "rt"] }
+
+[lints.rust]
+missing_docs = "deny"
