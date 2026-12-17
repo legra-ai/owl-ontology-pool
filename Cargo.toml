@@ -1,0 +1,14 @@
+[package]
+name = "owl-ontology-pool"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99.1"
+description = "Shared, deduplicated, evictable OWL ontologies with catalog-based import resolution"
+repository = "https://github.com/legra-ai/owl-ontology-pool"
+license = "Apache-2.0"
+readme = "README.md"
+keywords = ["owl", "owl2", "ontology", "imports", "catalog"]
+categories = ["science", "caching"]
+include = ["/src", "/tests", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE"]
+
+[dependencies]
