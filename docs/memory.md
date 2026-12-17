@@ -131,6 +131,7 @@ same details, so a test cannot hide a thrash.
 The repository's `integration-tests/fibo` harness loads FIBO `master_2026Q3`
 (183 ontologies, about 13 MiB of axioms) through a registry with a 4 MiB
 budget and reads it in dependency order. On an Apple Silicon laptop it
-resolved in under a second with 89 evictions, read every ontology with 148
-reloads (none twice) and no thrashing, and peaked at 4.9 MiB of axioms: one
-FIBO ontology alone is larger than the budget.
+resolved in about 0.27 s and read all 70,315 axioms in about 0.54 s with
+156 evictions, no reloads and no thrashing; the pool peaked at the 4 MiB
+budget and the process at 39 MiB resident: one FIBO ontology alone is
+larger than the budget and was streamed without being kept.
