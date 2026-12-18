@@ -7,8 +7,8 @@ use std::sync::{
 
 use super::{ContentReport, MemoryBudget, PoolStats, state::PoolState};
 
-/// The reference [`OntologyPool`](owl_structural_model::OntologyPool): axioms
-/// held in this process, once per [`DocumentDigest`](crate::DocumentDigest),
+/// The reference [`OntologyPool`](owl_structural_model::OntologyPool):
+/// ontology annotations and axioms held in this process, once per [`DocumentDigest`](crate::DocumentDigest),
 /// within a [`MemoryBudget`].
 ///
 /// Cloning is cheap and yields the same pool: pass a clone to every registry
@@ -33,7 +33,8 @@ pub(super) struct Shared {
 }
 
 impl InProcessPool {
-    /// An empty pool that aims to keep at most `budget` of axioms resident.
+    /// An empty pool that aims to keep at most `budget` of ontology
+    /// annotations and axioms resident.
     #[must_use]
     pub fn new(budget: MemoryBudget) -> Self {
         Self {

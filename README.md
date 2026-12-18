@@ -43,7 +43,8 @@ published in [`owl-structural-model`](https://crates.io/crates/owl-structural-mo
 Create one `InProcessPool` per program with a `MemoryBudget`, and one
 `SessionRegistry` per session over a clone of that pool and a `LocalLoader`.
 `resolve` returns the import graph; read its components in dependency order
-with `axioms`, which hands you a stream of axioms you pull one at a time.
+with `items`, which hands you a stream you pull one item at a time: each
+ontology's own annotations first, then its axioms.
 Every operation is `async`, because any ontology may have been evicted and
 must be loaded again before you can read it. Identical documents share
 memory across registries, a reloaded document is checked against the
@@ -53,7 +54,7 @@ over is stopped with a clear `Thrashing` error instead of running forever.
 ```rust,no_run
 use futures_util::StreamExt;
 use owl_ontology_pool::{InProcessPool, LocalLoader, MemoryBudget, SessionRegistry, XmlCatalog};
-use owl_structural_model::{ImportIri, OntologyRegistry};
+use owl_structural_model::{DocumentItem, ImportIri, OntologyRegistry};
 
 # async fn run() -> Result<(), Box<dyn std::error::Error>> {
 let pool = InProcessPool::new(MemoryBudget::mebibytes(256));
@@ -67,9 +68,12 @@ let root = ImportIri::new(iri_rfc3987::Iri::parse_owned(
 let resolution = registry.resolve(&root).await?;
 for component in resolution.graph().components_in_dependency_order() {
     for ontology in component.members() {
-        let mut axioms = registry.axioms(ontology).await?;
-        while let Some(axiom) = axioms.next().await {
-            let _axiom = axiom?;
+        let mut items = registry.items(ontology).await?;
+        while let Some(item) = items.next().await {
+            match item? {
+                DocumentItem::OntologyAnnotation(_annotation) => {}
+                DocumentItem::Axiom(_axiom) => {}
+            }
         }
     }
 }

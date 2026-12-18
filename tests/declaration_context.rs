@@ -65,7 +65,7 @@ async fn imported_declarations_type_the_rdf_mapping_without_loading_the_import()
         "an ontology's own declarations are not in its context"
     );
 
-    let axioms = drain(registry.axioms(&a).await.unwrap()).await;
+    let axioms = drain(registry.items(&a).await.unwrap()).await;
     assert_eq!(axioms.len(), 1, "{axioms:?}");
     assert!(matches!(axioms[0], Axiom::ObjectPropertyAssertion { .. }));
     assert_eq!(pool.residency(&b), Residency::Evicted);
@@ -94,7 +94,7 @@ async fn without_the_import_the_assertion_is_refused() {
     let a = member(&resolution, "a");
     let declarations = pool.declarations([]);
     let mut stream = pool
-        .axioms(registry.loader(), &a, declarations)
+        .items(registry.loader(), &a, declarations)
         .await
         .unwrap();
     let refused = futures_util::StreamExt::next(&mut stream).await.unwrap();
@@ -108,7 +108,7 @@ async fn without_the_import_the_assertion_is_refused() {
         ),
         "{refused:?}"
     );
-    assert!(drain(registry.axioms(&a).await.unwrap()).await.len() == 1);
+    assert!(drain(registry.items(&a).await.unwrap()).await.len() == 1);
 }
 
 #[tokio::test]
@@ -156,8 +156,8 @@ async fn registries_with_different_import_versions_keep_distinct_decodings() {
     let a_two = member(&two.resolve(&import("a")).await.unwrap(), "a");
     assert_eq!(a_one.content(), a_two.content(), "one document");
     for _ in 0..50 {
-        let first = drain(one.axioms(&a_one).await.unwrap()).await;
-        let second = drain(two.axioms(&a_two).await.unwrap()).await;
+        let first = drain(one.items(&a_one).await.unwrap()).await;
+        let second = drain(two.items(&a_two).await.unwrap()).await;
         assert!(
             matches!(first.as_slice(), [Axiom::ObjectPropertyAssertion { .. }]),
             "{first:?}"

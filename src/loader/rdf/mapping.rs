@@ -1,5 +1,5 @@
-//! The axioms of one RDF document, as the mapper's document reader yields
-//! them.
+//! The body of one RDF document, as the mapper's document reader yields
+//! it: the ontology annotations, then the axioms.
 
 use std::{
     pin::Pin,
@@ -8,24 +8,26 @@ use std::{
 
 use futures_core::Stream;
 use owl_rdf_mapping::{
-    CancellationToken, DocumentItem, Limits, MappingError,
+    CancellationToken, DocumentItem as MappedItem, HeaderItem, Limits, MappingError,
     index::{GraphDocumentReader, IndexedGraph, MemoryQuadIndex},
 };
-use owl_structural_model::{Axiom, DeclarationContext, DocumentLocation};
+use owl_structural_model::{DeclarationContext, DocumentItem, DocumentLocation};
 use rdf_structural_model::GraphName;
 
 use super::{
     generator::{Generator, Yield},
+    held::OntologyNode,
     lookup::ContextLookup,
 };
 use crate::{LoaderError, MappingRefusals};
 
-type Item = Result<Axiom, LoaderError>;
+type Item = Result<DocumentItem, LoaderError>;
 
-/// Streams a document's axioms, one per pull. The reader borrows the index
-/// it reads, so both live in one producer future that hands each axiom
+/// Streams a document's body, one item per pull: every ontology annotation
+/// with its nested annotations, then the axioms. The reader borrows the
+/// index it reads, so both live in one producer future that hands each item
 /// over a one-item channel.
-pub(super) struct MappedAxioms {
+pub(super) struct MappedItems {
     items: Generator<Item>,
 }
 
@@ -37,7 +39,7 @@ struct Producer<D> {
     location: DocumentLocation,
 }
 
-impl MappedAxioms {
+impl MappedItems {
     pub(super) fn new<D: DeclarationContext + 'static>(
         index: MemoryQuadIndex,
         context: D,
@@ -61,6 +63,7 @@ impl<D: DeclarationContext + 'static> Producer<D> {
         let graph = IndexedGraph::new(&self.index, GraphName::Default);
         let (limits, cancellation) = (Limits::default(), CancellationToken::default());
         let mut reader = GraphDocumentReader::new(&graph, &self.lookup, &limits, &cancellation);
+        let mut node = OntologyNode::default();
         loop {
             let next = reader.next().await;
             if let Some(failure) = self.lookup.take_failure() {
@@ -70,17 +73,39 @@ impl<D: DeclarationContext + 'static> Producer<D> {
             }
             let entry = match next {
                 Ok(Some(entry)) => entry,
-                Ok(None) => return,
+                Ok(None) => break,
                 Err(error) => {
                     out.send(Err(LoaderError::decode(&self.location, error)))
                         .await;
                     return;
                 }
             };
-            let (_, entry) = entry.into_parts();
-            let item = match entry.into_parts().1 {
-                Ok(DocumentItem::Axiom(axiom)) => Ok(*axiom),
-                Ok(DocumentItem::Ontology(_) | DocumentItem::Header(_)) => continue,
+            let (root, outcome) = entry.into_parts().1.into_parts();
+            let subject = root.subject();
+            for axiom in node.leave_at(subject) {
+                if !out.send(Ok(DocumentItem::Axiom(axiom))).await {
+                    return;
+                }
+            }
+            let item = match outcome {
+                Ok(MappedItem::Ontology(_)) => {
+                    node.found(subject);
+                    continue;
+                }
+                Ok(MappedItem::Header(HeaderItem::Import(_))) => continue,
+                // An annotation of another node typed owl:Ontology is not
+                // this ontology's; that second header was refused at its
+                // type triple.
+                Ok(MappedItem::Header(HeaderItem::Annotation(_))) if !node.owns(subject) => {
+                    continue;
+                }
+                Ok(MappedItem::Header(HeaderItem::Annotation(annotation))) => {
+                    Ok(DocumentItem::ontology_annotation(annotation))
+                }
+                Ok(MappedItem::Axiom(axiom)) => match node.place(subject, *axiom) {
+                    Some(item) => Ok(item),
+                    None => continue,
+                },
                 Err(error) => match &self.refusals {
                     MappingRefusals::Skip(tally) => {
                         tally.count(&Self::kind(&error));
@@ -91,6 +116,11 @@ impl<D: DeclarationContext + 'static> Producer<D> {
             };
             let failed = item.is_err();
             if !out.send(item).await || failed {
+                return;
+            }
+        }
+        for axiom in node.leave() {
+            if !out.send(Ok(DocumentItem::Axiom(axiom))).await {
                 return;
             }
         }
@@ -115,7 +145,7 @@ impl<D: DeclarationContext + 'static> Producer<D> {
     }
 }
 
-impl Stream for MappedAxioms {
+impl Stream for MappedItems {
     type Item = Item;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Item>> {

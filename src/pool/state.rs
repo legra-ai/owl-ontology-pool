@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use owl_structural_model::{Axiom, OntologyId};
+use owl_structural_model::{DocumentItem, OntologyId};
 
 use super::{
     ApproxBytes, MemoryBudget,
@@ -25,7 +25,7 @@ pub(super) enum LoadKind {
 #[derive(Debug, Default)]
 pub(super) struct PoolState {
     // bounded: one stub per distinct content admitted to this pool; the
-    // axioms themselves are bounded by the memory budget.
+    // bodies themselves are bounded by the memory budget.
     entries: HashMap<DocumentDigest, Entry>,
     resident: ApproxBytes,
     peak: ApproxBytes,
@@ -99,12 +99,12 @@ impl PoolState {
         &mut self,
         key: DecodingKey,
         id: &OntologyId,
-        axioms: Arc<Vec<Axiom>>,
+        items: Arc<Vec<DocumentItem>>,
         size: ApproxBytes,
     ) {
         let decoding = self.decoding(key, id);
         decoding.set_flight(None);
-        let freed = decoding.install(axioms, size);
+        let freed = decoding.install(items, size);
         self.resident = self.resident - freed;
     }
 

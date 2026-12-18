@@ -5,13 +5,13 @@ use owl_structural_model::{
     Residency,
 };
 
-use super::{InProcessPool, PoolAxioms, PoolPin, ScopeDeclarations};
+use super::{InProcessPool, PoolItems, PoolPin, ScopeDeclarations};
 use crate::DocumentDigest;
 
 impl OntologyPool for InProcessPool {
     type ContentId = DocumentDigest;
-    type Axioms<'p, E>
-        = PoolAxioms<'p, E>
+    type Items<'p, E>
+        = PoolItems<'p, E>
     where
         Self: 'p,
         E: 'p;
@@ -46,14 +46,14 @@ impl OntologyPool for InProcessPool {
         ScopeDeclarations::new(facts)
     }
 
-    fn axioms<'p, L: OntologyLoader>(
+    fn items<'p, L: OntologyLoader>(
         &'p self,
         loader: &'p L,
         handle: &'p OntologyHandle<Self::ContentId>,
         declarations: ScopeDeclarations,
-    ) -> impl Future<Output = RegistryResult<Self::Axioms<'p, L::Error>, L::Error, Self::ContentId>> + Send
+    ) -> impl Future<Output = RegistryResult<Self::Items<'p, L::Error>, L::Error, Self::ContentId>> + Send
     {
-        self.stream_axioms(loader, handle, declarations)
+        self.stream_items(loader, handle, declarations)
     }
 
     fn residency(&self, handle: &OntologyHandle<Self::ContentId>) -> Residency {

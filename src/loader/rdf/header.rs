@@ -6,18 +6,20 @@ use owl_rdf_mapping::{
     index::{GraphDocumentReader, IndexedGraph, MemoryQuadIndex},
 };
 use owl_structural_model::{DocumentLocation, ImportIri, OntologyHeader, OntologyId};
-use rdf_structural_model::GraphName;
+use rdf_structural_model::{GraphName, Subject};
 
 use crate::LoaderError;
 
 /// Reads the header entries the mapper yields first: the ontology, its
 /// imports and its annotations. Ontology annotations are not part of the
-/// registry's [`OntologyHeader`] and are passed over.
+/// registry's [`OntologyHeader`]; they are items of the body and are passed
+/// over here.
 pub(super) struct MappedHeader;
 
 impl MappedHeader {
-    /// The header of the document indexed in `index`, stopping at its first
-    /// axiom.
+    /// The header of the document indexed in `index`, stopping at the
+    /// first entry that is not a triple of the ontology node. An axiom of
+    /// that node itself does not end the header: imports may follow it.
     pub(super) async fn read(
         index: &MemoryQuadIndex,
         location: &DocumentLocation,
@@ -26,7 +28,7 @@ impl MappedHeader {
         let (limits, cancellation) = (Limits::default(), CancellationToken::default());
         let mut reader =
             GraphDocumentReader::new(&graph, &DocumentDeclarations, &limits, &cancellation);
-        let mut id: Option<OntologyId> = None;
+        let mut id: Option<(OntologyId, Subject)> = None;
         // bounded: the direct imports of one document.
         let mut imports = Vec::new();
         loop {
@@ -41,20 +43,25 @@ impl MappedHeader {
                 }
                 Err(error) => return Err(LoaderError::decode(location, error)),
             };
+            let root = entry.entry().root().subject();
+            if id.as_ref().is_some_and(|(_, node)| node != root) {
+                break;
+            }
             match entry.entry().outcome() {
-                Ok(DocumentItem::Ontology(ontology)) => id = Some(ontology.clone()),
+                Ok(DocumentItem::Ontology(ontology)) => id = Some((ontology.clone(), root.clone())),
                 Ok(DocumentItem::Header(HeaderItem::Import(import))) => {
                     imports.push(ImportIri::new(import.clone()));
                 }
                 Ok(DocumentItem::Header(HeaderItem::Annotation(_))) => {}
-                Ok(DocumentItem::Axiom(_)) => break,
+                Ok(DocumentItem::Axiom(_)) if id.is_none() => break,
+                Ok(DocumentItem::Axiom(_)) => {}
                 Err(error) if id.is_none() => {
                     return Err(LoaderError::decode(location, error.clone()));
                 }
                 Err(_) => {}
             }
         }
-        let id = id.ok_or_else(|| {
+        let (id, _) = id.ok_or_else(|| {
             LoaderError::header(location, "the document must type one node owl:Ontology")
         })?;
         Ok(OntologyHeader::new(id, imports))

@@ -9,7 +9,7 @@ permalink: /limits/
 ## What this follows
 
 - The registry and pool contracts of
-  [`owl-structural-model`](https://crates.io/crates/owl-structural-model) 2.3.32,
+  [`owl-structural-model`](https://crates.io/crates/owl-structural-model) 2.3.35,
   described in its `docs/ontology-registry.md`.
 - [OWL 2 Structural Specification §3](https://www.w3.org/TR/owl2-syntax/#Ontologies)
   for ontology IRIs, version IRIs and imports. Anonymous ontologies can be
@@ -21,8 +21,8 @@ permalink: /limits/
 
 - **No network.** Imports are found only through `file:` IRIs, catalogs and
   directories. Nothing is downloaded.
-- **No reasoning or validation.** It hands you axioms; what you do with them
-  is up to you. [`owl-profile-validator`](https://github.com/legra-ai/owl-profile-validator)
+- **No reasoning or validation.** It hands you ontology annotations and
+  axioms; what you do with them is up to you. [`owl-profile-validator`](https://github.com/legra-ai/owl-profile-validator)
   checks profiles.
 - **No writing.** Ontologies are read, never written back.
 - **Catalog entries** other than `uri` and `nextCatalog` (for example
@@ -37,10 +37,13 @@ permalink: /limits/
   types properties from the declarations of the document and of its imports
   closure. An import that is missing, or that relies on vocabulary it never
   declares (for example Dublin Core or SKOS annotation properties used
-  without a declaration), still leaves axioms refused.
-- **RDF ontology annotations are not kept.** The mapper reads them with
-  the header, but the registry's `OntologyHeader` holds only the ontology
-  id and its imports.
+  without a declaration), still leaves axioms refused. The same holds for
+  an ontology's own annotations: a triple of the ontology node is an
+  ontology annotation only when its property is a built-in or declared
+  annotation property; otherwise it is refused like any other untyped
+  property. The FIBO measurement reads 315 ontology annotations this way;
+  ontology annotations whose property is declared nowhere in the closure
+  are counted with the refusals.
 - **The cheap reread check trusts file metadata.** A file whose size,
   modification time and (on Unix) device, inode and status-change time are
   all unchanged since a settled digest is not hashed again (see

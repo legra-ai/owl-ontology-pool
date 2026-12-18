@@ -8,8 +8,8 @@ use owl_structural_model::{
     OntologyHeader, OpenedDocument,
 };
 
-use super::{header::MappedHeader, mapping::MappedAxioms, read::GraphReader};
-use crate::{DocumentAxioms, LoaderError, MappingRefusals};
+use super::{header::MappedHeader, mapping::MappedItems, read::GraphReader};
+use crate::{DocumentItems, LoaderError, MappingRefusals};
 
 /// One RDF document: its quad index, header and declarations.
 pub(in crate::loader) struct RdfDocument {
@@ -41,14 +41,14 @@ impl RdfDocument {
         DocumentSummary::new(self.header, self.declarations)
     }
 
-    /// Stream the axioms, typed with the document's own declarations and
+    /// Stream the body (ontology annotations, then axioms), typed with the document's own declarations and
     /// those `declarations` supplies from its imports closure.
     pub(in crate::loader) fn open<D: DeclarationContext + 'static>(
         self,
         refusals: &MappingRefusals,
         declarations: D,
-    ) -> OpenedDocument<DocumentAxioms> {
-        let axioms = MappedAxioms::new(self.index, declarations, refusals.clone(), self.location);
-        OpenedDocument::new(self.header, DocumentAxioms::new(axioms))
+    ) -> OpenedDocument<DocumentItems> {
+        let items = MappedItems::new(self.index, declarations, refusals.clone(), self.location);
+        OpenedDocument::new(self.header, DocumentItems::new(items))
     }
 }

@@ -86,6 +86,6 @@ impl Entry {
     pub(super) fn is_resident(&self) -> bool {
         self.decodings
             .values()
-            .any(|decoding| decoding.axioms().is_some())
+            .any(|decoding| decoding.items().is_some())
     }
 }

@@ -15,7 +15,7 @@ use owl_structural_model::{
 use tokio::sync::OnceCell;
 
 use super::{
-    DocumentAxioms, FileLocation, LoaderError, MappingRefusals, directory::DirectoryIndex,
+    DocumentItems, FileLocation, LoaderError, MappingRefusals, directory::DirectoryIndex,
     fingerprint::FileDigests, summary::StreamedSummary,
 };
 use crate::XmlCatalog;
@@ -83,7 +83,7 @@ impl LocalLoader {
         &self,
         source: &DocumentSource,
         declarations: D,
-    ) -> Result<OpenedDocument<DocumentAxioms>, LoaderError> {
+    ) -> Result<OpenedDocument<DocumentItems>, LoaderError> {
         let location = source.location();
         let file = FileLocation::try_from_location(location)?;
         let path = file.path();
@@ -169,7 +169,7 @@ impl LocalLoaderBuilder {
 
 impl OntologyLoader for LocalLoader {
     type Error = LoaderError;
-    type Axioms<D: DeclarationContext + 'static> = DocumentAxioms;
+    type Items<D: DeclarationContext + 'static> = DocumentItems;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
         self.find(import).await
@@ -188,7 +188,7 @@ impl OntologyLoader for LocalLoader {
         &self,
         source: &DocumentSource,
         declarations: D,
-    ) -> Result<OpenedDocument<DocumentAxioms>, LoaderError> {
+    ) -> Result<OpenedDocument<DocumentItems>, LoaderError> {
         self.open_source(source, declarations).await
     }
 }

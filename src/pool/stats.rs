@@ -53,13 +53,13 @@ impl PoolStats {
         self.budget
     }
 
-    /// Axiom memory resident now.
+    /// Memory of ontology annotations and axioms resident now.
     #[must_use]
     pub fn resident(&self) -> ApproxBytes {
         self.resident
     }
 
-    /// The most axiom memory ever resident at once.
+    /// The most such memory ever resident at once.
     #[must_use]
     pub fn peak(&self) -> ApproxBytes {
         self.peak
@@ -164,7 +164,8 @@ impl ContentReport {
         self.content
     }
 
-    /// The approximate size of the axioms when resident.
+    /// The approximate size of the ontology annotations and axioms when
+    /// resident.
     #[must_use]
     pub fn size(&self) -> ApproxBytes {
         self.size

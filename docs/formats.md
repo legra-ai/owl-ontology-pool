@@ -21,15 +21,18 @@ same family are used: no Java and no Oxigraph.
 ## How much is held while reading
 
 - **Functional and OWL/XML** documents are read as a stream. The header
-  (ontology IRI, version IRI, imports) comes first; then one axiom is decoded
-  each time the pool asks for the next. Ontology annotations are skipped,
-  because they are not axioms.
+  (ontology IRI, version IRI, imports) comes first; then one item is decoded
+  each time the pool asks for the next: the ontology's annotations, which
+  both formats place before the axioms, then the axioms.
 - **RDF** documents (RDF/XML, Turtle, N-Triples, JSON-LD) are different. RDF spreads
   one axiom over several triples, and `owl-rdf-mapping` puts an axiom back
   together by looking up related triples. So each RDF document's triples are
   held in a compact quad index (`MemoryQuadIndex`) while the mapper's
   document reader selects main triples, reads the header first and produces
-  the axioms; that one document's index is the bound. Axioms are still
+  the ontology annotations and the axioms; that one document's index is the
+  bound. Ontology annotations are the annotation triples of the ontology
+  node, with their `owl:Annotation` reifications as nested annotations.
+  Items are still
   produced one at a time, and the index is dropped when the document has
   been read. Two documents are never held
   together by the loader.

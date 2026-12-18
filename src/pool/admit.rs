@@ -10,8 +10,8 @@ use crate::DocumentDigest;
 impl InProcessPool {
     /// Fingerprint `source` and derive its content identity. Known content
     /// is deduplicated without reading further; new content is summarized
-    /// (header and declarations) into a stub. Axioms are decoded on the
-    /// first read, under the declaration context the reader supplies.
+    /// (header and declarations) into a stub. Ontology annotations and
+    /// axioms are decoded on the first read, under the declaration context the reader supplies.
     pub(super) async fn admit_source<L: OntologyLoader>(
         &self,
         loader: &L,

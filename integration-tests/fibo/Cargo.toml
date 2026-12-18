@@ -16,7 +16,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 iri-rfc3987 = "0.3.22"
 nix = { version = "0.32", default-features = false, features = ["resource"] }
 owl-ontology-pool = { path = "../..", features = ["test-assertions"] }
-owl-structural-model = "2.3.32"
+owl-structural-model = "2.3.35"
 tokio = { version = "1", features = ["fs", "macros", "rt"] }
 
 [lints.rust]

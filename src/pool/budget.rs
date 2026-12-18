@@ -7,8 +7,8 @@ use std::{
 
 /// An approximate number of bytes held in memory.
 ///
-/// The pool measures an ontology as the shallow size of its axioms plus the
-/// length of their canonical encoding: close enough to compare ontologies
+/// The pool measures an ontology as the shallow size of its ontology
+/// annotations and axioms plus the length of their canonical encoding: close enough to compare ontologies
 /// with each other and with a [`MemoryBudget`], not an allocator count.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ApproxBytes(u64);
@@ -60,7 +60,8 @@ impl fmt::Display for ApproxBytes {
     }
 }
 
-/// How much axiom memory a pool aims to keep resident, given at
+/// How much memory of ontology annotations and axioms a pool aims to keep
+/// resident, given at
 /// construction.
 ///
 /// The pool evicts unpinned ontologies that no stream is reading, least

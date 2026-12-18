@@ -24,7 +24,7 @@ The first run downloads the pinned FIBO commit (about 65 MB) into Cargo's
 integration-test scratch directory (`CARGO_TARGET_TMPDIR`). Set `FIBO_DIR`
 to use an existing FIBO tree, `FIBO_ROOT` to start from another document of
 that tree (default `AboutFIBOProd.rdf`) and `FIBO_BUDGET_MIB` to change the
-budget (default 4 MiB; the closure is about 13 MiB).
+budget (default 4 MiB; the closure is about 51 MiB by the pool's measure).
 
 ## Pipeline
 
@@ -33,7 +33,8 @@ budget (default 4 MiB; the closure is about 13 MiB).
 2. **Resolve** from the root document's `file:` IRI. Imports are located
    through FIBO's `catalog-v001.xml`. Each document is admitted to the pool,
    which hashes its bytes and records a stub with its header (read by the
-   mapper's document reader) and declared entities. No axiom is decoded.
+   mapper's document reader) and declared entities. No annotation or axiom
+   is kept.
 3. **Read** every component in dependency order. The pool decodes each
    ontology with `rdf-xml-codec` and the `owl-rdf-mapping` document reader
    over a per-document quad index, typed by the

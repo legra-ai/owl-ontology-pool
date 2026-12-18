@@ -21,7 +21,7 @@ async fn root_axioms(fixture: &Fixture, root: &str) -> Vec<Axiom> {
     assert_eq!(root.id().ontology_iri(), Some(&iri("x")));
     assert_eq!(root.id().version_iri(), Some(&iri("x/1")));
     assert_eq!(resolution.graph().components_in_dependency_order().len(), 2);
-    let mut axioms = drain(registry.axioms(&root).await.unwrap()).await;
+    let mut axioms = drain(registry.items(&root).await.unwrap()).await;
     axioms.sort_by_key(|axiom| format!("{axiom:?}"));
     axioms
 }

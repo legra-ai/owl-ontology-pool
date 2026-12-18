@@ -22,6 +22,10 @@ async fn fibo_closure_loads_through_the_registry_under_budget() {
     );
     assert!(run.after_scan.evictions() > 0, "the budget forces eviction");
     assert!(run.axioms > 0, "no axioms streamed");
+    assert!(
+        run.annotations > 0,
+        "FIBO ontologies carry annotations of their own"
+    );
     // Dependency order reads each ontology at most once more; thrash would
     // already have panicked (test-assertions).
     let rereads: Vec<_> = run.contents.iter().filter(|c| c.reloads() > 1).collect();
