@@ -32,7 +32,7 @@ async fn two_registries_share_one_copy_per_content() {
     assert_eq!(pool.stats().loads(), 0, "resolution decodes no axioms");
     for (registry, resolution) in [(&first, &one), (&second, &two)] {
         for handle in handles(resolution) {
-            drain(registry.axioms(&handle).await.unwrap()).await;
+            drain(registry.items(&handle).await.unwrap()).await;
         }
     }
 
@@ -61,7 +61,7 @@ async fn largest_ontology_budget(fixture: &Fixture, root: &str) -> MemoryBudget 
     let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
     let registry = fixture.registry(&pool);
     for handle in handles(&registry.resolve(&import(root)).await.unwrap()) {
-        drain(registry.axioms(&handle).await.unwrap()).await;
+        drain(registry.items(&handle).await.unwrap()).await;
     }
     let largest = pool
         .contents()
@@ -88,12 +88,12 @@ async fn evicted_ontologies_reload_once_in_dependency_order() {
     }
     let mut counts = Vec::new();
     for handle in &handles {
-        counts.push(drain(registry.axioms(handle).await.unwrap()).await.len());
+        counts.push(drain(registry.items(handle).await.unwrap()).await.len());
     }
     assert_eq!(counts, [2, 1, 1], "dependency order: c, b, a");
     assert_eq!((pool.stats().loads(), pool.stats().reloads()), (3, 0));
     for handle in &handles {
-        drain(registry.axioms(handle).await.unwrap()).await;
+        drain(registry.items(handle).await.unwrap()).await;
     }
     let stats = pool.stats();
     assert_eq!(stats.loads(), 3);
@@ -111,9 +111,9 @@ async fn a_stream_keeps_its_ontology_resident() {
     let pool = InProcessPool::new(largest_ontology_budget(&fixture, "a").await);
     let registry = fixture.registry(&pool);
     let handles = handles(&registry.resolve(&import("a")).await.unwrap());
-    drain(registry.axioms(&handles[0]).await.unwrap()).await;
-    let reading = registry.axioms(&handles[0]).await.unwrap();
-    drain(registry.axioms(&handles[1]).await.unwrap()).await;
+    drain(registry.items(&handles[0]).await.unwrap()).await;
+    let reading = registry.items(&handles[0]).await.unwrap();
+    drain(registry.items(&handles[1]).await.unwrap()).await;
     assert_eq!(pool.residency(&handles[0]), Residency::Resident);
     assert_eq!(
         pool.residency(&handles[1]),
@@ -121,7 +121,7 @@ async fn a_stream_keeps_its_ontology_resident() {
         "no room while the other is read: streamed through"
     );
     drop(reading);
-    drain(registry.axioms(&handles[1]).await.unwrap()).await;
+    drain(registry.items(&handles[1]).await.unwrap()).await;
     assert_eq!(pool.residency(&handles[0]), Residency::Evicted);
     assert_eq!(pool.residency(&handles[1]), Residency::Resident);
 }
@@ -138,7 +138,7 @@ async fn an_ontology_larger_than_the_budget_is_never_held() {
     let handle = handles(&registry.resolve(&import("big")).await.unwrap()).remove(0);
     for _ in 0..3 {
         assert_eq!(
-            drain(registry.axioms(&handle).await.unwrap()).await.len(),
+            drain(registry.items(&handle).await.unwrap()).await.len(),
             200
         );
         assert_eq!(pool.residency(&handle), Residency::Evicted);
@@ -157,10 +157,7 @@ async fn a_reload_of_changed_bytes_fails_with_content_changed() {
     let pool = InProcessPool::new(tiny_budget());
     let registry = fixture.registry(&pool);
     let handle = handles(&registry.resolve(&import("a")).await.unwrap()).remove(0);
-    assert_eq!(
-        drain(registry.axioms(&handle).await.unwrap()).await.len(),
-        1
-    );
+    assert_eq!(drain(registry.items(&handle).await.unwrap()).await.len(), 1);
     // Releasing a pin lets the pool evict down to its budget.
     registry.pool().pin(&handle).release().await.unwrap();
     assert_eq!(registry.pool().residency(&handle), Residency::Evicted);
@@ -170,7 +167,7 @@ async fn a_reload_of_changed_bytes_fails_with_content_changed() {
         common::OntologyText::functional("a", None, &[], &["A", "Extra"]),
     )
     .unwrap();
-    match registry.axioms(&handle).await {
+    match registry.items(&handle).await {
         Err(RegistryError::ContentChanged {
             source_doc,
             expected,

@@ -5,15 +5,16 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use owl_structural_model::Axiom;
+use owl_structural_model::DocumentItem;
 
 use super::{ApproxBytes, flight::Flight, thrash::ThrashMonitor};
 
-/// The axioms of one (content, context) while resident, and the counters
+/// The body (ontology annotations and axioms) of one (content, context)
+/// while resident, and the counters
 /// that outlive eviction.
 #[derive(Debug, Default)]
 pub(super) struct Decoding {
-    axioms: Option<Arc<Vec<Axiom>>>,
+    items: Option<Arc<Vec<DocumentItem>>>,
     size: ApproxBytes,
     oversized: bool,
     flight: Option<Arc<Flight>>,
@@ -25,8 +26,8 @@ pub(super) struct Decoding {
 }
 
 impl Decoding {
-    pub(super) fn axioms(&self) -> Option<&Arc<Vec<Axiom>>> {
-        self.axioms.as_ref()
+    pub(super) fn items(&self) -> Option<&Arc<Vec<DocumentItem>>> {
+        self.items.as_ref()
     }
 
     pub(super) fn size(&self) -> ApproxBytes {
@@ -81,7 +82,7 @@ impl Decoding {
 
     /// Resident, not being read, and its content unpinned.
     pub(super) fn is_evictable(&self, pinned: bool) -> bool {
-        self.axioms.is_some() && !pinned && self.streams.load(Ordering::Acquire) == 0
+        self.items.is_some() && !pinned && self.streams.load(Ordering::Acquire) == 0
     }
 
     /// Record that a full read measured `size` bytes, over the budget.
@@ -90,18 +91,22 @@ impl Decoding {
         self.size = size;
     }
 
-    /// Hold `axioms` in memory, replacing any resident copy. Returns the
+    /// Hold `items` in memory, replacing any resident copy. Returns the
     /// bytes of the replaced copy.
-    pub(super) fn install(&mut self, axioms: Arc<Vec<Axiom>>, size: ApproxBytes) -> ApproxBytes {
+    pub(super) fn install(
+        &mut self,
+        items: Arc<Vec<DocumentItem>>,
+        size: ApproxBytes,
+    ) -> ApproxBytes {
         let freed = self.evict();
-        self.axioms = Some(axioms);
+        self.items = Some(items);
         self.size = size;
         freed
     }
 
-    /// Drop the axioms, keeping the counters. Returns the bytes freed.
+    /// Drop the body, keeping the counters. Returns the bytes freed.
     pub(super) fn evict(&mut self) -> ApproxBytes {
-        match self.axioms.take() {
+        match self.items.take() {
             Some(_) => self.size,
             None => ApproxBytes::ZERO,
         }

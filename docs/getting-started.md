@@ -12,7 +12,9 @@ permalink: /getting-started/
 cargo add owl-ontology-pool owl-structural-model futures-util
 ```
 
-Axioms are values of `owl_structural_model::Axiom`. The traits you call
+What you read from an ontology are values of
+`owl_structural_model::DocumentItem`: an annotation of the ontology itself
+(`Annotation`) or an axiom (`Axiom`). The traits you call
 (`OntologyRegistry`, `OntologyPool`, `OntologyPin`) also come from
 `owl-structural-model`.
 
@@ -56,7 +58,7 @@ let registry = SessionRegistry::builder(pool.clone(), loader)
 
 ```rust,ignore
 use futures_util::StreamExt;
-use owl_structural_model::{ImportIri, OntologyRegistry};
+use owl_structural_model::{DocumentItem, ImportIri, OntologyRegistry};
 
 let resolution = registry.resolve(&ImportIri::new(root_iri)).await?;
 for finding in resolution.diagnostics() {
@@ -64,10 +66,13 @@ for finding in resolution.diagnostics() {
 }
 for component in resolution.graph().components_in_dependency_order() {
     for ontology in component.members() {
-        let mut axioms = registry.axioms(ontology).await?;
-        while let Some(axiom) = axioms.next().await {
-            let axiom = axiom?;
-            // use the axiom
+        let mut items = registry.items(ontology).await?;
+        while let Some(item) = items.next().await {
+            match item? {
+                // the ontology's own annotations come first
+                DocumentItem::OntologyAnnotation(annotation) => { /* use it */ }
+                DocumentItem::Axiom(axiom) => { /* use it */ }
+            }
         }
     }
 }
@@ -75,6 +80,12 @@ for component in resolution.graph().components_in_dependency_order() {
 
 A component holds one ontology, or several that import one another in a
 cycle. Components come imported-first; the ontology you asked for is last.
+
+Each ontology's stream starts with the annotations of the ontology itself
+(its label, licence, change notes; an annotation may carry annotations of
+its own), followed by its axioms. If you only want the annotations, stop
+pulling at the first axiom: nothing after it is decoded. If you only want
+axioms, `DocumentItem::into_axiom` skips the rest.
 
 ## 5. Look at what the pool did
 

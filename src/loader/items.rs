@@ -1,4 +1,4 @@
-//! The axiom stream every local loader returns.
+//! The body stream every local loader returns.
 
 use std::{
     pin::Pin,
@@ -6,18 +6,19 @@ use std::{
 };
 
 use futures_core::Stream;
-use owl_structural_model::Axiom;
+use owl_structural_model::DocumentItem;
 
 use super::LoaderError;
 
-type Inner = Pin<Box<dyn Stream<Item = Result<Axiom, LoaderError>> + Send>>;
+type Inner = Pin<Box<dyn Stream<Item = Result<DocumentItem, LoaderError>> + Send>>;
 
-/// One document's axioms, decoded only as the consumer pulls them.
+/// One document's body, decoded only as the consumer pulls it: every
+/// ontology annotation, then the axioms.
 ///
 /// The stream ends after the first error.
-pub struct DocumentAxioms(Inner);
+pub struct DocumentItems(Inner);
 
-impl DocumentAxioms {
+impl DocumentItems {
     #[cfg_attr(
         not(any(
             feature = "owl-functional",
@@ -27,22 +28,22 @@ impl DocumentAxioms {
         allow(dead_code, reason = "used by the codecs, all disabled in this build")
     )]
     pub(crate) fn new(
-        stream: impl Stream<Item = Result<Axiom, LoaderError>> + Send + 'static,
+        stream: impl Stream<Item = Result<DocumentItem, LoaderError>> + Send + 'static,
     ) -> Self {
         Self(Box::pin(stream))
     }
 }
 
-impl Stream for DocumentAxioms {
-    type Item = Result<Axiom, LoaderError>;
+impl Stream for DocumentItems {
+    type Item = Result<DocumentItem, LoaderError>;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         self.0.as_mut().poll_next(context)
     }
 }
 
-impl std::fmt::Debug for DocumentAxioms {
+impl std::fmt::Debug for DocumentItems {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("DocumentAxioms")
+        formatter.write_str("DocumentItems")
     }
 }

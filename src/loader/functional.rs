@@ -5,11 +5,11 @@ use std::{num::NonZeroUsize, path::Path};
 use futures_util::stream;
 use owl_functional_codec::{Event, FunctionalReader, Limits};
 use owl_structural_model::{
-    Axiom, DocumentLocation, ImportIri, OntologyHeader, OntologyId, OpenedDocument,
+    DocumentItem, DocumentLocation, ImportIri, OntologyHeader, OntologyId, OpenedDocument,
 };
 use tokio::{fs::File, io::BufReader};
 
-use super::{DocumentAxioms, LoaderError};
+use super::{DocumentItems, LoaderError};
 
 type Reader = FunctionalReader<BufReader<File>>;
 
@@ -22,12 +22,14 @@ const PREFIXES: usize = 4096;
 pub(super) struct FunctionalDocument;
 
 impl FunctionalDocument {
-    /// Read the header, then stream the axioms. Ontology annotations are not
-    /// axioms and are skipped. The codec holds one production at a time.
+    /// Read the header, then stream the body: the ontology annotations,
+    /// which the grammar places before the axioms, then the axioms. The
+    /// codec holds one production at a time and refuses an ontology
+    /// annotation after an axiom.
     pub(super) async fn open(
         path: &Path,
         location: &DocumentLocation,
-    ) -> Result<OpenedDocument<DocumentAxioms>, LoaderError> {
+    ) -> Result<OpenedDocument<DocumentItems>, LoaderError> {
         let file = File::open(path)
             .await
             .map_err(|error| LoaderError::io(path, error))?;
@@ -48,14 +50,17 @@ impl FunctionalDocument {
             match event {
                 Some(Event::Ontology(declared)) => id = Some(declared),
                 Some(Event::Import(iri)) => imports.push(ImportIri::new(iri)),
-                Some(Event::Axiom(axiom)) => break Some(*axiom),
+                Some(Event::OntologyAnnotation(annotation)) => {
+                    break Some(DocumentItem::OntologyAnnotation(annotation));
+                }
+                Some(Event::Axiom(axiom)) => break Some(DocumentItem::Axiom(*axiom)),
                 Some(Event::End) | None => break None,
-                Some(Event::Prefix { .. } | Event::OntologyAnnotation(_)) => {}
+                Some(Event::Prefix { .. }) => {}
             }
         };
         let id = id.ok_or_else(|| LoaderError::header(location, "no Ontology(...) declaration"))?;
         let ended = first.is_none();
-        let axioms = AxiomPull {
+        let items = ItemPull {
             reader,
             pending: first,
             ended,
@@ -63,27 +68,32 @@ impl FunctionalDocument {
         };
         Ok(OpenedDocument::new(
             OntologyHeader::new(id, imports),
-            DocumentAxioms::new(stream::unfold(axioms, AxiomPull::next)),
+            DocumentItems::new(stream::unfold(items, ItemPull::next)),
         ))
     }
 }
 
-/// The reader and the axiom read ahead while finding the header's end.
-struct AxiomPull {
+/// The reader and the item read ahead while finding the header's end.
+struct ItemPull {
     reader: Reader,
-    pending: Option<Axiom>,
+    pending: Option<DocumentItem>,
     ended: bool,
     location: DocumentLocation,
 }
 
-impl AxiomPull {
-    async fn next(mut self) -> Option<(Result<Axiom, LoaderError>, Self)> {
-        if let Some(axiom) = self.pending.take() {
-            return Some((Ok(axiom), self));
+impl ItemPull {
+    async fn next(mut self) -> Option<(Result<DocumentItem, LoaderError>, Self)> {
+        if let Some(item) = self.pending.take() {
+            return Some((Ok(item), self));
         }
         while !self.ended {
             match self.reader.next_event().await {
-                Ok(Some(Event::Axiom(axiom))) => return Some((Ok(*axiom), self)),
+                Ok(Some(Event::OntologyAnnotation(annotation))) => {
+                    return Some((Ok(DocumentItem::OntologyAnnotation(annotation)), self));
+                }
+                Ok(Some(Event::Axiom(axiom))) => {
+                    return Some((Ok(DocumentItem::Axiom(*axiom)), self));
+                }
                 Ok(Some(Event::End) | None) => self.ended = true,
                 Ok(Some(_)) => {}
                 Err(error) => {

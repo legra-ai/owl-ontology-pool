@@ -9,11 +9,11 @@ mod registry;
 pub use catalog::XmlCatalog;
 pub use digest::DocumentDigest;
 pub use loader::{
-    DocumentAxioms, FileLocation, LoaderError, LocalLoader, LocalLoaderBuilder, MappingRefusals,
+    DocumentItems, FileLocation, LoaderError, LocalLoader, LocalLoaderBuilder, MappingRefusals,
     RefusalTally,
 };
 pub use pool::{
-    ApproxBytes, ContentReport, ContextIdentity, InProcessPool, MemoryBudget, PoolAxioms, PoolPin,
+    ApproxBytes, ContentReport, ContextIdentity, InProcessPool, MemoryBudget, PoolItems, PoolPin,
     PoolStats, ScopeDeclarations, ThrashPolicy,
 };
 pub use registry::{SessionRegistry, SessionRegistryBuilder, VersionPin};

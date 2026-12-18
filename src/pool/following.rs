@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use futures_core::Stream;
 use futures_util::{StreamExt, stream};
-use owl_structural_model::{Axiom, OntologyHandle, OntologyLoader, RegistryError};
+use owl_structural_model::{DocumentItem, OntologyHandle, OntologyLoader, RegistryError};
 
 use super::{
     InProcessPool, ScopeDeclarations,
@@ -13,9 +13,9 @@ use super::{
 };
 use crate::DocumentDigest;
 
-type Item<E> = Result<Axiom, RegistryError<E, DocumentDigest>>;
+type Item<E> = Result<DocumentItem, RegistryError<E, DocumentDigest>>;
 
-/// Reads the copy another reader is loading, waiting for each axiom. If
+/// Reads the copy another reader is loading, waiting for each item. If
 /// that copy is abandoned, it streams the rest from the source itself,
 /// skipping what it has already read, without keeping a copy.
 pub(super) struct Following<'p, L: OntologyLoader> {
@@ -25,7 +25,7 @@ pub(super) struct Following<'p, L: OntologyLoader> {
     declarations: ScopeDeclarations,
     flight: Arc<Flight>,
     index: usize,
-    source: Option<L::Axioms<ScopeDeclarations>>,
+    source: Option<L::Items<ScopeDeclarations>>,
     ended: bool,
 }
 
@@ -70,9 +70,9 @@ impl<'p, L: OntologyLoader> Following<'p, L> {
                 });
             }
             match self.flight.at(self.index).await {
-                Arrival::Axiom(axiom) => {
+                Arrival::Item(item) => {
                     self.index += 1;
-                    return Some(Ok(*axiom));
+                    return Some(Ok(*item));
                 }
                 Arrival::End => return None,
                 Arrival::Abandoned => {
@@ -85,7 +85,7 @@ impl<'p, L: OntologyLoader> Following<'p, L> {
         }
     }
 
-    /// Open the source and skip the axioms already read from the copy.
+    /// Open the source and skip the items already read from the copy.
     async fn fall_back(&mut self) -> Result<(), RegistryError<L::Error, DocumentDigest>> {
         let key = DecodingKey::new(
             *self.handle.content(),

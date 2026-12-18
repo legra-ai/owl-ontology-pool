@@ -20,7 +20,7 @@ struct Counting {
 
 impl OntologyLoader for Counting {
     type Error = LoaderError;
-    type Axioms<D: DeclarationContext + 'static> = owl_ontology_pool::DocumentAxioms;
+    type Items<D: DeclarationContext + 'static> = owl_ontology_pool::DocumentItems;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
         self.inner.locate(import).await
@@ -39,7 +39,7 @@ impl OntologyLoader for Counting {
         &self,
         source: &DocumentSource,
         declarations: D,
-    ) -> Result<OpenedDocument<Self::Axioms<D>>, LoaderError> {
+    ) -> Result<OpenedDocument<Self::Items<D>>, LoaderError> {
         self.opens.fetch_add(1, Ordering::Relaxed);
         self.inner.open(source, declarations).await
     }
@@ -93,7 +93,7 @@ async fn changed_bytes_are_refused_before_decoding() {
     )
     .unwrap();
     assert!(matches!(
-        registry.axioms(&handle).await,
+        registry.items(&handle).await,
         Err(RegistryError::ContentChanged { .. })
     ));
     assert_eq!(registry.loader().opens.load(Ordering::Relaxed), opens);

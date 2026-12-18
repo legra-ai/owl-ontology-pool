@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use owl_structural_model::Axiom;
+use owl_structural_model::DocumentItem;
 use tokio::sync::Notify;
 
 /// The copy a load is filling. Its bytes are reserved in the pool's budget
@@ -20,9 +20,9 @@ pub(super) struct Flight {
 
 #[derive(Debug)]
 enum Progress {
-    // bounded: reserved in the pool's budget axiom by axiom.
-    Filling(Vec<Axiom>),
-    Done(Arc<Vec<Axiom>>),
+    // bounded: reserved in the pool's budget item by item.
+    Filling(Vec<DocumentItem>),
+    Done(Arc<Vec<DocumentItem>>),
     Abandoned,
 }
 
@@ -34,7 +34,7 @@ impl Default for Progress {
 
 /// What a follower finds at its position.
 pub(super) enum Arrival {
-    Axiom(Box<Axiom>),
+    Item(Box<DocumentItem>),
     End,
     /// The copy was given up (over budget, failed or dropped); continue by
     /// streaming from the source.
@@ -46,26 +46,26 @@ impl Flight {
         self.progress.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Append the next axiom and wake followers.
-    pub(super) fn push(&self, axiom: Axiom) {
-        if let Progress::Filling(axioms) = &mut *self.progress() {
-            axioms.push(axiom);
+    /// Append the next item and wake followers.
+    pub(super) fn push(&self, item: DocumentItem) {
+        if let Progress::Filling(items) = &mut *self.progress() {
+            items.push(item);
         }
         self.arrived.notify_waiters();
     }
 
     /// Seal the copy; followers keep reading it.
-    pub(super) fn complete(&self) -> Option<Arc<Vec<Axiom>>> {
+    pub(super) fn complete(&self) -> Option<Arc<Vec<DocumentItem>>> {
         let mut progress = self.progress();
-        let Progress::Filling(axioms) = std::mem::replace(&mut *progress, Progress::Abandoned)
+        let Progress::Filling(items) = std::mem::replace(&mut *progress, Progress::Abandoned)
         else {
             return None;
         };
-        let axioms = Arc::new(axioms);
-        *progress = Progress::Done(Arc::clone(&axioms));
+        let items = Arc::new(items);
+        *progress = Progress::Done(Arc::clone(&items));
         drop(progress);
         self.arrived.notify_waiters();
-        Some(axioms)
+        Some(items)
     }
 
     /// Drop the copy; followers fall back to the source.
@@ -74,7 +74,7 @@ impl Flight {
         self.arrived.notify_waiters();
     }
 
-    /// The axiom at `index`, waiting for the loading reader to produce it.
+    /// The item at `index`, waiting for the loading reader to produce it.
     pub(super) async fn at(&self, index: usize) -> Arrival {
         loop {
             let mut arrived = pin!(self.arrived.notified());
@@ -88,15 +88,13 @@ impl Flight {
 
     fn look(&self, index: usize) -> Option<Arrival> {
         match &*self.progress() {
-            Progress::Filling(axioms) => {
-                axioms.get(index).cloned().map(Box::new).map(Arrival::Axiom)
-            }
-            Progress::Done(axioms) => Some(
-                axioms
+            Progress::Filling(items) => items.get(index).cloned().map(Box::new).map(Arrival::Item),
+            Progress::Done(items) => Some(
+                items
                     .get(index)
                     .cloned()
                     .map(Box::new)
-                    .map_or(Arrival::End, Arrival::Axiom),
+                    .map_or(Arrival::End, Arrival::Item),
             ),
             Progress::Abandoned => Some(Arrival::Abandoned),
         }

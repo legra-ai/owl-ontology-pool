@@ -11,7 +11,7 @@ use owl_ontology_pool::{
     ContentReport, FileLocation, InProcessPool, LocalLoader, MappingRefusals, MemoryBudget,
     PoolStats, RefusalTally, SessionRegistry, XmlCatalog,
 };
-use owl_structural_model::{ImportIri, OntologyRegistry};
+use owl_structural_model::{DocumentItem, ImportIri, OntologyRegistry};
 
 use crate::{FiboRelease, PeakRss, StubbingLoader};
 
@@ -57,6 +57,8 @@ pub struct FiboRun {
     pub components: (usize, usize),
     /// `DivergentOntology` diagnostics.
     pub divergent: usize,
+    /// Ontology annotations streamed in dependency order.
+    pub annotations: u64,
     /// Axioms streamed in dependency order.
     pub axioms: u64,
     /// Time to resolve and to scan.
@@ -105,16 +107,18 @@ impl FiboRun {
         let after_resolve = pool.stats();
 
         let started = Instant::now();
-        let mut axioms = 0;
+        let (mut annotations, mut axioms) = (0, 0);
         let mut components = (0, 0);
         for component in resolution.graph().components_in_dependency_order() {
             components.0 += 1;
             components.1 += usize::from(component.is_cycle());
             for handle in component.members() {
-                let mut stream = registry.axioms(handle).await.map_err(|e| e.to_string())?;
-                while let Some(axiom) = stream.next().await {
-                    axiom.map_err(|e| e.to_string())?;
-                    axioms += 1;
+                let mut stream = registry.items(handle).await.map_err(|e| e.to_string())?;
+                while let Some(item) = stream.next().await {
+                    match item.map_err(|e| e.to_string())? {
+                        DocumentItem::OntologyAnnotation(_) => annotations += 1,
+                        DocumentItem::Axiom(_) => axioms += 1,
+                    }
                 }
             }
         }
@@ -125,6 +129,7 @@ impl FiboRun {
             contents: pool.contents(),
             components,
             divergent: resolution.diagnostics().len(),
+            annotations,
             axioms,
             times: (resolved, scanned),
             stubbed: registry.loader().stubbed().into_iter().collect(),
@@ -158,8 +163,10 @@ impl fmt::Display for FiboRun {
         )?;
         writeln!(
             f,
-            "closure ~{:.1} MiB, axioms streamed {}, mapping refusals {}",
+            "closure ~{:.1} MiB, ontology annotations streamed {}, axioms streamed {}, \
+             mapping refusals {}",
             self.closure_bytes() as f64 / 1_048_576.0,
+            self.annotations,
             self.axioms,
             self.refusals.total()
         )?;

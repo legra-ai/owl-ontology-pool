@@ -24,5 +24,5 @@ pub use declarations::{ContextIdentity, ScopeDeclarations};
 pub use in_process::InProcessPool;
 pub use pin::PoolPin;
 pub use stats::{ContentReport, PoolStats};
-pub use stream::PoolAxioms;
+pub use stream::PoolItems;
 pub use thrash::ThrashPolicy;

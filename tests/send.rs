@@ -26,9 +26,9 @@ fn registry_and_pool_futures_are_send() {
         source.clone(),
     );
     send(&registry.resolve(&root));
-    send(&registry.axioms(&handle));
+    send(&registry.items(&handle));
     send(&pool.admit(&loader, source));
-    send(&pool.axioms(&loader, &handle, pool.declarations([&handle])));
+    send(&pool.items(&loader, &handle, pool.declarations([&handle])));
     let pin: PoolPin = pool.pin(&handle);
     let release = pin.release();
     send(&release);

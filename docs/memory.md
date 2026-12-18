@@ -13,10 +13,12 @@ When a registry admits a document, the loader hashes the file's bytes
 the file format. If the pool already knows that digest, nothing more is
 read: the second registry simply gets a handle to the same stub. Otherwise
 the pool reads the document's header and the entities it declares, and
-records them in a stub. No axiom is decoded during resolution.
+records them in a stub. No annotation or axiom is kept during resolution.
 
-Axioms are decoded on the first read, straight from the file to the reader,
-and kept afterwards if they fit. Byte-identical copies of a document
+An ontology's own annotations and its axioms are decoded on the first read,
+straight from the file to the reader, and kept afterwards if they fit.
+Annotations are held, counted, evicted and reloaded exactly like axioms: they
+are items of the same stream, ahead of the axioms. Byte-identical copies of a document
 therefore share memory wherever they are; copies that differ only in
 formatting do not.
 
@@ -30,9 +32,10 @@ decode the same under any context and keep one copy per digest.
 
 ## The budget
 
-`MemoryBudget` is the amount of axiom memory the pool aims to keep. Sizes
-are measured approximately per ontology (the in-memory size of its axioms
-plus the size of their encoding), which is good enough to compare ontologies
+`MemoryBudget` is the amount of memory for ontology annotations and axioms
+the pool aims to keep. Sizes are measured approximately per ontology (the
+in-memory size of its annotations and axioms plus the size of their
+encoding, nested annotations included), which is good enough to compare ontologies
 with each other and with the budget.
 
 The pool never evicts an ontology that is **pinned** or being **read**.
@@ -40,8 +43,8 @@ Instead of going over the budget, a new copy that does not fit is streamed
 to its reader without being kept.
 
 An ontology larger than the whole budget is never held whole: every read
-streams its axioms from the file to the reader, one at a time as the reader
-pulls, and only its stub stays. Such reads count as reloads for thrash
+streams its annotations and axioms from the file to the reader, one at a
+time as the reader pulls, and only its stub stays. Such reads count as reloads for thrash
 detection, judged against the time a full read took.
 
 ## One copy at a time
@@ -49,13 +52,13 @@ detection, judged against the time a full read took.
 An ontology occupies memory at most once. Concurrent readers of the same
 decoding (the same digest and, for RDF, the same declaration context) share
 one load: the first reader decodes from the file and fills the copy, later
-readers read that copy as it grows and wait for axioms not yet decoded.
+readers read that copy as it grows and wait for items not yet decoded.
 Nothing is buffered per reader, so readers at different speeds never cause
 a second copy.
 
-The copy counts as resident from its first axiom: each axiom's bytes are
+The copy counts as resident from its first item: each item's bytes are
 reserved in the budget, evicting least recently used ontologies if needed,
-before the axiom is kept. When a reservation does not fit, the copy is
+before the item is kept. When a reservation does not fit, the copy is
 dropped at once and its reservation returned; the loading reader carries on
 streaming from the file, and every other reader reopens the file, skips what
 it has read and streams the rest without keeping anything (counted as a
@@ -88,7 +91,9 @@ the bytes every time.
 
 ## Stub facts
 
-A stub keeps the entities its ontology declares, with their kinds. They
+A stub keeps the entities its ontology declares, with their kinds. It never
+keeps ontology annotations: their number and size have no bound, so they are
+evicted with the axioms. The declared entities
 survive eviction and form the declaration context an RDF document of the
 same closure is decoded under, so typing a property declared in an evicted
 import never reloads that import.
@@ -129,9 +134,10 @@ same details, so a test cannot hide a thrash.
 ## Measured on FIBO
 
 The repository's `integration-tests/fibo` harness loads FIBO `master_2026Q3`
-(183 ontologies, about 13 MiB of axioms) through a registry with a 4 MiB
-budget and reads it in dependency order. On an Apple Silicon laptop it
-resolved in about 0.27 s and read all 70,315 axioms in about 0.54 s with
-156 evictions, no reloads and no thrashing; the pool peaked at the 4 MiB
+(183 ontologies, about 51 MiB by the pool's measure) through a registry
+with a 4 MiB budget and reads it in dependency order. On an Apple Silicon
+laptop it resolved in about 0.25 s and read all 315 ontology annotations and
+70,315 axioms in about 0.51 s with 156 evictions, no reloads and no
+thrashing; the pool peaked at the 4 MiB
 budget and the process at 39 MiB resident: one FIBO ontology alone is
 larger than the budget and was streamed without being kept.

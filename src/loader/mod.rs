@@ -1,11 +1,11 @@
 //! Loaders over local files: catalogs, directories and syntax codecs.
 
-mod axioms;
 mod directory;
 mod error;
 mod fingerprint;
 #[cfg(feature = "owl-functional")]
 mod functional;
+mod items;
 mod local;
 mod locate;
 mod location;
@@ -18,8 +18,8 @@ mod stamp;
 mod summary;
 mod syntax;
 
-pub use axioms::DocumentAxioms;
 pub use error::LoaderError;
+pub use items::DocumentItems;
 pub use local::{LocalLoader, LocalLoaderBuilder};
 pub use location::FileLocation;
 pub use refusals::{MappingRefusals, RefusalTally};

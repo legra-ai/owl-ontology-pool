@@ -8,12 +8,12 @@ use std::{
 };
 
 use futures_core::Stream;
-use owl_structural_model::{Axiom, OntologyId, RegistryError};
+use owl_structural_model::{DocumentItem, OntologyId, RegistryError};
 
 use super::{ApproxBytes, flight::Flight, in_process::Shared, key::DecodingKey, state::LoadKind};
-use crate::{DocumentDigest, digest::AxiomSizer};
+use crate::{DocumentDigest, digest::ItemSizer};
 
-/// Passes each decoded axiom to its consumer as it is pulled, and while the
+/// Passes each decoded item (ontology annotation or axiom) to its consumer as it is pulled, and while the
 /// copy is kept also appends it to the shared [`Flight`], reserving its
 /// bytes in the budget first. When a reservation fails the copy is
 /// abandoned at once and this reader streams through; a copy that completes
@@ -21,7 +21,7 @@ use crate::{DocumentDigest, digest::AxiomSizer};
 pub(super) struct Filling<S> {
     source: S,
     flight: Option<Arc<Flight>>,
-    sizer: AxiomSizer,
+    sizer: ItemSizer,
     reserved: ApproxBytes,
     shared: Arc<Shared>,
     key: DecodingKey,
@@ -42,7 +42,7 @@ impl<S> Filling<S> {
         Self {
             source,
             flight,
-            sizer: AxiomSizer::default(),
+            sizer: ItemSizer::default(),
             reserved: ApproxBytes::ZERO,
             shared,
             key,
@@ -53,8 +53,8 @@ impl<S> Filling<S> {
         }
     }
 
-    fn keep(&mut self, axiom: &Axiom) {
-        self.sizer.absorb(axiom);
+    fn keep(&mut self, item: &DocumentItem) {
+        self.sizer.absorb(item);
         let Some(flight) = &self.flight else {
             return;
         };
@@ -62,7 +62,7 @@ impl<S> Filling<S> {
         let budget = self.shared.budget();
         if self.shared.lock().reserve(wanted, budget) {
             self.reserved = self.reserved + wanted;
-            flight.push(axiom.clone());
+            flight.push(item.clone());
         } else {
             self.abandon();
         }
@@ -90,7 +90,7 @@ impl<S> Filling<S> {
         let completed = self.flight.take().and_then(|flight| flight.complete());
         let mut state = self.shared.lock();
         match completed {
-            Some(axioms) => state.install_reserved(self.key, &self.id, axioms, self.reserved),
+            Some(items) => state.install_reserved(self.key, &self.id, items, self.reserved),
             None if size > limit => state.decoding(self.key, &self.id).mark_oversized(size),
             None => {}
         }
@@ -111,9 +111,9 @@ impl<S> Drop for Filling<S> {
 
 impl<S, E> Stream for Filling<S>
 where
-    S: Stream<Item = Result<Axiom, E>> + Unpin,
+    S: Stream<Item = Result<DocumentItem, E>> + Unpin,
 {
-    type Item = Result<Axiom, RegistryError<E, DocumentDigest>>;
+    type Item = Result<DocumentItem, RegistryError<E, DocumentDigest>>;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if self.done {
@@ -121,9 +121,9 @@ where
         }
         match Pin::new(&mut self.source).poll_next(context) {
             Poll::Pending => Poll::Pending,
-            Poll::Ready(Some(Ok(axiom))) => {
-                self.keep(&axiom);
-                Poll::Ready(Some(Ok(axiom)))
+            Poll::Ready(Some(Ok(item))) => {
+                self.keep(&item);
+                Poll::Ready(Some(Ok(item)))
             }
             Poll::Ready(Some(Err(error))) => {
                 self.done = true;

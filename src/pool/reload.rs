@@ -1,11 +1,11 @@
-//! Reads: stream resident axioms, or decode them as the consumer pulls.
+//! Reads: stream a resident body, or decode it as the consumer pulls.
 
 use std::{sync::Arc, time::Instant};
 
 use owl_structural_model::{OntologyHandle, OntologyLoader, RegistryError, RegistryResult};
 
 use super::{
-    ApproxBytes, InProcessPool, PoolAxioms, ScopeDeclarations, filling::Filling, flight::Flight,
+    ApproxBytes, InProcessPool, PoolItems, ScopeDeclarations, filling::Filling, flight::Flight,
     following::Following, key::DecodingKey, state::LoadKind,
 };
 use crate::DocumentDigest;
@@ -13,7 +13,7 @@ use crate::DocumentDigest;
 /// How a read joins the decoding under its key.
 enum Join<'p, E> {
     /// The resident copy.
-    Resident(PoolAxioms<'p, E>),
+    Resident(PoolItems<'p, E>),
     /// A load in flight: read its copy.
     Follow(Arc<Flight>),
     /// Decode from the source; fill `Some` shared copy, or stream through.
@@ -21,16 +21,17 @@ enum Join<'p, E> {
 }
 
 impl InProcessPool {
-    /// Stream the axioms behind `handle` decoded under `declarations`: the
+    /// Stream the body behind `handle` (its ontology annotations, then its
+    /// axioms) decoded under `declarations`: the
     /// resident copy under that key, the copy a concurrent reader is
     /// loading, or a fresh decoding through `loader`. One key has at most
     /// one copy in memory at any time.
-    pub(super) async fn stream_axioms<'p, L: OntologyLoader>(
+    pub(super) async fn stream_items<'p, L: OntologyLoader>(
         &'p self,
         loader: &'p L,
         handle: &'p OntologyHandle<DocumentDigest>,
         declarations: ScopeDeclarations,
-    ) -> RegistryResult<PoolAxioms<'p, L::Error>, L::Error, DocumentDigest> {
+    ) -> RegistryResult<PoolItems<'p, L::Error>, L::Error, DocumentDigest> {
         let key = DecodingKey::new(
             *handle.content(),
             handle.source().syntax(),
@@ -41,13 +42,13 @@ impl InProcessPool {
             Join::Resident(stream) => return Ok(stream),
             Join::Follow(flight) => {
                 let reader = Following::new(self, loader, handle, declarations, flight);
-                return Ok(PoolAxioms::decoding(reader.into_stream()));
+                return Ok(PoolItems::decoding(reader.into_stream()));
             }
             Join::Lead(kind, flight) => (kind, flight),
         };
         let opened = self.open(loader, handle, declarations).await;
-        let axioms = match opened {
-            Ok(axioms) => axioms,
+        let items = match opened {
+            Ok(items) => items,
             Err(error) => {
                 if let Some(flight) = flight {
                     flight.abandon();
@@ -61,8 +62,8 @@ impl InProcessPool {
         };
         let shared = Arc::clone(self.shared());
         let id = handle.id().clone();
-        let filling = Filling::new(axioms, shared, (key, id), (kind, flight), started);
-        Ok(PoolAxioms::decoding(filling))
+        let filling = Filling::new(items, shared, (key, id), (kind, flight), started);
+        Ok(PoolItems::decoding(filling))
     }
 
     /// Verify the source's bytes, then open it under `declarations`.
@@ -71,14 +72,14 @@ impl InProcessPool {
         loader: &L,
         handle: &OntologyHandle<DocumentDigest>,
         declarations: ScopeDeclarations,
-    ) -> RegistryResult<L::Axioms<ScopeDeclarations>, L::Error, DocumentDigest> {
+    ) -> RegistryResult<L::Items<ScopeDeclarations>, L::Error, DocumentDigest> {
         Self::verify(loader, handle).await?;
-        let (_, axioms) = loader
+        let (_, items) = loader
             .open(handle.source(), declarations)
             .await
             .map_err(RegistryError::Source)?
             .into_parts();
-        Ok(axioms)
+        Ok(items)
     }
 
     /// Decide, under one lock, how this read joins `key`. A leader counts
@@ -92,8 +93,8 @@ impl InProcessPool {
     ) -> RegistryResult<Join<'_, E>, E, DocumentDigest> {
         let mut state = self.shared().lock();
         let decoding = state.decoding(key, handle.id());
-        if let Some(axioms) = decoding.axioms() {
-            let stream = PoolAxioms::resident(Arc::clone(axioms), decoding.streams());
+        if let Some(items) = decoding.items() {
+            let stream = PoolItems::resident(Arc::clone(items), decoding.streams());
             let budget = self.shared().budget();
             state.enforce(budget, ApproxBytes::ZERO);
             return Ok(Join::Resident(stream));

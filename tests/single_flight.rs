@@ -30,7 +30,7 @@ async fn read_concurrently(fixture: &Fixture, pool: &InProcessPool, classes: usi
         .unwrap();
     let mut streams = Vec::new();
     for _ in 0..READERS {
-        streams.push(registry.axioms(&handle).await.unwrap());
+        streams.push(registry.items(&handle).await.unwrap());
     }
     let lengths = join_all(
         streams

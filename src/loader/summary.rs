@@ -3,10 +3,10 @@
 use futures_util::StreamExt;
 use owl_structural_model::{DeclarationFacts, DocumentSummary, OpenedDocument};
 
-use super::{DocumentAxioms, LoaderError};
+use super::{DocumentItems, LoaderError};
 
-/// Reads a document's declarations by streaming its axioms once and keeping
-/// only the declared entities.
+/// Reads a document's declarations by streaming its body once and keeping
+/// only the declared entities; ontology annotations are passed over.
 pub(super) struct StreamedSummary;
 
 impl StreamedSummary {
@@ -18,12 +18,12 @@ impl StreamedSummary {
         )
     )]
     pub(super) async fn of(
-        opened: OpenedDocument<DocumentAxioms>,
+        opened: OpenedDocument<DocumentItems>,
     ) -> Result<DocumentSummary, LoaderError> {
-        let (header, mut axioms) = opened.into_parts();
+        let (header, mut items) = opened.into_parts();
         let mut facts = DeclarationFacts::new();
-        while let Some(axiom) = axioms.next().await {
-            facts.observe(&axiom?);
+        while let Some(item) = items.next().await {
+            facts.observe_item(&item?);
         }
         Ok(DocumentSummary::new(header, facts))
     }

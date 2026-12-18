@@ -14,7 +14,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use owl_ontology_pool::{DocumentAxioms, FileLocation, LoaderError, LocalLoader};
+use owl_ontology_pool::{DocumentItems, FileLocation, LoaderError, LocalLoader};
 use owl_structural_model::{
     DeclarationContext, DocumentSource, DocumentSummary, DocumentSyntax, ImportIri,
     OntologyLoader, OpenedDocument, SourceFingerprint,
@@ -79,7 +79,7 @@ impl StubbingLoader {
 
 impl OntologyLoader for StubbingLoader {
     type Error = LoaderError;
-    type Axioms<D: DeclarationContext + 'static> = DocumentAxioms;
+    type Items<D: DeclarationContext + 'static> = DocumentItems;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
         match self.inner.locate(import).await? {
@@ -100,7 +100,7 @@ impl OntologyLoader for StubbingLoader {
         &self,
         source: &DocumentSource,
         declarations: D,
-    ) -> Result<OpenedDocument<DocumentAxioms>, LoaderError> {
+    ) -> Result<OpenedDocument<DocumentItems>, LoaderError> {
         self.inner.open(source, declarations).await
     }
 }
