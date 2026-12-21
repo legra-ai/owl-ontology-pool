@@ -9,7 +9,7 @@ permalink: /limits/
 ## What this follows
 
 - The registry and pool contracts of
-  [`owl-structural-model`](https://crates.io/crates/owl-structural-model) 2.3.35,
+  [`owl-structural-model`](https://crates.io/crates/owl-structural-model) 2.3.38,
   described in its `docs/ontology-registry.md`.
 - [OWL 2 Structural Specification §3](https://www.w3.org/TR/owl2-syntax/#Ontologies)
   for ontology IRIs, version IRIs and imports. Anonymous ontologies can be
@@ -30,6 +30,45 @@ permalink: /limits/
 - **JSON-LD remote contexts** are refused; only the default graph of a
   JSON-LD document is read.
 - **Manchester Syntax** is not loaded.
+
+## Limits of memory
+
+The budget covers ontology annotations and axioms. Three things live outside
+it, and each is sized by something you should know about:
+
+- **Declarations on stubs.** `InProcessPool` keeps every admitted
+  ontology's declared entities in memory (`DeclarationFacts`), one entry per
+  declared entity, for as long as the pool lives. They are not evicted and
+  not counted. For a terminology with hundreds of thousands of classes, or
+  a pool with hundreds of large ontologies, this is the largest thing the
+  pool holds. `ContentPool` over a storage-backed declaration lookup does
+  not have this cost ([reuse.md](reuse.md)); `LocalLoader`, which reads
+  files, has no storage to ask.
+- **One RDF document's triples while it is read.** `LocalLoader` holds the
+  quad index of the RDF document being decoded
+  ([formats.md](formats.md#how-much-is-held-while-reading)). It is released
+  when the read ends, but a single RDF document larger than memory cannot
+  be read.
+- **Bookkeeping.** One stub per distinct content, one small record per
+  (content, declaration context) pair that was read, and at most 4,096
+  remembered reloads per content.
+
+Nothing else grows with an ontology. In particular the body stream holds
+nothing back: an earlier version kept the axioms of an RDF document's
+ontology node in a list until that node's annotations had passed, and that
+list had no bound.
+
+## What the pool does not promise
+
+- **No order between ontology annotations and axioms.** They arrive in the
+  document's order. Functional-Style and OWL/XML put annotations first; an
+  RDF document mixes in the axioms read from the ontology node itself.
+- **`ContextIdentity` is valid within one process.** It is derived from the
+  content identities through their `Hash` implementation. Do not store it
+  or compare it across machines.
+- **A scope lookup asks each stub in turn.** With storage-backed
+  declarations that is one storage lookup per ontology of the imports
+  closure for each IRI the decoder asks about.
 
 ## Known gaps
 

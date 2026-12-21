@@ -5,9 +5,9 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use owl_structural_model::DocumentItem;
+use owl_structural_model::{ApproxBytes, DocumentItem};
 
-use super::{ApproxBytes, flight::Flight, thrash::ThrashMonitor};
+use super::{flight::Flight, thrash::ThrashMonitor};
 
 /// The body (ontology annotations and axioms) of one (content, context)
 /// while resident, and the counters
@@ -16,6 +16,7 @@ use super::{ApproxBytes, flight::Flight, thrash::ThrashMonitor};
 pub(super) struct Decoding {
     items: Option<Arc<Vec<DocumentItem>>>,
     size: ApproxBytes,
+    measured: bool,
     oversized: bool,
     flight: Option<Arc<Flight>>,
     streams: Arc<AtomicUsize>,
@@ -32,6 +33,20 @@ impl Decoding {
 
     pub(super) fn size(&self) -> ApproxBytes {
         self.size
+    }
+
+    /// The size of the body, once a read of it has reached its end.
+    pub(super) fn measured_size(&self) -> Option<ApproxBytes> {
+        self.measured.then_some(self.size)
+    }
+
+    /// Record the size a complete read measured, whether or not the copy
+    /// was kept.
+    pub(super) fn measure(&mut self, size: ApproxBytes) {
+        self.measured = true;
+        if self.items.is_none() {
+            self.size = size;
+        }
     }
 
     /// The load in flight, which concurrent readers share.
@@ -88,6 +103,7 @@ impl Decoding {
     /// Record that a full read measured `size` bytes, over the budget.
     pub(super) fn mark_oversized(&mut self, size: ApproxBytes) {
         self.oversized = true;
+        self.measured = true;
         self.size = size;
     }
 
@@ -100,6 +116,7 @@ impl Decoding {
     ) -> ApproxBytes {
         let freed = self.evict();
         self.items = Some(items);
+        self.measured = true;
         self.size = size;
         freed
     }

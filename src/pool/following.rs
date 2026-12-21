@@ -4,37 +4,43 @@ use std::sync::Arc;
 
 use futures_core::Stream;
 use futures_util::{StreamExt, stream};
-use owl_structural_model::{DocumentItem, OntologyHandle, OntologyLoader, RegistryError};
+use owl_structural_model::{
+    DeclarationContext, DocumentItem, OntologyHandle, OntologyLoader, PoolLoader, RegistryError,
+};
 
 use super::{
-    InProcessPool, ScopeDeclarations,
+    ContentKey, ContentPool, ScopeDeclarations,
     flight::{Arrival, Flight},
     key::DecodingKey,
 };
-use crate::DocumentDigest;
 
-type Item<E> = Result<DocumentItem, RegistryError<E, DocumentDigest>>;
+type Item<E, C> = Result<DocumentItem, RegistryError<E, C>>;
 
 /// Reads the copy another reader is loading, waiting for each item. If
 /// that copy is abandoned, it streams the rest from the source itself,
 /// skipping what it has already read, without keeping a copy.
-pub(super) struct Following<'p, L: OntologyLoader> {
-    pool: &'p InProcessPool,
+pub(super) struct Following<'p, L: OntologyLoader, C, D: DeclarationContext + 'static> {
+    pool: &'p ContentPool<C, D>,
     loader: &'p L,
-    handle: &'p OntologyHandle<DocumentDigest>,
-    declarations: ScopeDeclarations,
+    handle: &'p OntologyHandle<C>,
+    declarations: ScopeDeclarations<D>,
     flight: Arc<Flight>,
     index: usize,
-    source: Option<L::Items<ScopeDeclarations>>,
+    source: Option<L::Items<ScopeDeclarations<D>>>,
     ended: bool,
 }
 
-impl<'p, L: OntologyLoader> Following<'p, L> {
+impl<'p, L, C, D> Following<'p, L, C, D>
+where
+    L: PoolLoader<ContentPool<C, D>>,
+    C: ContentKey,
+    D: DeclarationContext + 'static,
+{
     pub(super) fn new(
-        pool: &'p InProcessPool,
+        pool: &'p ContentPool<C, D>,
         loader: &'p L,
-        handle: &'p OntologyHandle<DocumentDigest>,
-        declarations: ScopeDeclarations,
+        handle: &'p OntologyHandle<C>,
+        declarations: ScopeDeclarations<D>,
         flight: Arc<Flight>,
     ) -> Self {
         Self {
@@ -49,14 +55,14 @@ impl<'p, L: OntologyLoader> Following<'p, L> {
         }
     }
 
-    pub(super) fn into_stream(self) -> impl Stream<Item = Item<L::Error>> + Send + 'p {
+    pub(super) fn into_stream(self) -> impl Stream<Item = Item<L::Error, C>> + Send + 'p {
         stream::unfold(self, |mut reader| async move {
             let item = reader.next().await?;
             Some((item, reader))
         })
     }
 
-    async fn next(&mut self) -> Option<Item<L::Error>> {
+    async fn next(&mut self) -> Option<Item<L::Error, C>> {
         if self.ended {
             return None;
         }
@@ -86,13 +92,13 @@ impl<'p, L: OntologyLoader> Following<'p, L> {
     }
 
     /// Open the source and skip the items already read from the copy.
-    async fn fall_back(&mut self) -> Result<(), RegistryError<L::Error, DocumentDigest>> {
+    async fn fall_back(&mut self) -> Result<(), RegistryError<L::Error, C>> {
         let key = DecodingKey::new(
-            *self.handle.content(),
+            self.handle.content().clone(),
             self.handle.source().syntax(),
             self.declarations.identity(),
         );
-        self.pool.count_fallback(self.handle, key);
+        self.pool.count_fallback(self.handle, &key);
         let mut source = self
             .pool
             .open(self.loader, self.handle, self.declarations.clone())

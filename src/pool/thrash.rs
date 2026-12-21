@@ -5,11 +5,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use owl_structural_model::{OntologyId, RegistryError};
+use owl_structural_model::{ApproxBytes, MemoryBudget, OntologyId, RegistryError, ThrashReport};
 
-use crate::DocumentDigest;
-
-/// The fixed thrash rule of [`InProcessPool`](crate::InProcessPool).
+/// The fixed thrash rule of [`ContentPool`](crate::ContentPool).
 ///
 /// For each content, the pool keeps the reloads that ended within a trailing
 /// window. The window is [`WINDOW_LOAD_MULTIPLE`](Self::WINDOW_LOAD_MULTIPLE)
@@ -73,7 +71,7 @@ impl ThrashMonitor {
         self.load_time
     }
 
-    pub(super) fn record_reload(&mut self, now: Instant, took: Duration) -> Option<ThrashReport> {
+    pub(super) fn record_reload(&mut self, now: Instant, took: Duration) -> Option<Thrash> {
         self.load_time = took;
         let window = ThrashPolicy::window(took);
         if let Some(start) = now.checked_sub(window) {
@@ -88,7 +86,7 @@ impl ThrashMonitor {
         let spent = self.reloads.iter().map(|&(_, took)| took).sum();
         let thrashing = self.reloads.len() >= ThrashPolicy::MIN_RELOADS
             && ThrashPolicy::exceeds_share(spent, window);
-        thrashing.then(|| ThrashReport {
+        thrashing.then(|| Thrash {
             reloads: u32::try_from(self.reloads.len()).unwrap_or(u32::MAX),
             window,
             load_time: took,
@@ -98,32 +96,41 @@ impl ThrashMonitor {
 
 /// What the monitor saw when it detected thrashing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct ThrashReport {
+pub(super) struct Thrash {
     reloads: u32,
     window: Duration,
     load_time: Duration,
 }
 
-impl ThrashReport {
-    /// The typed error. Test builds panic here instead, with the same
-    /// fields, so a test can never mask a thrash.
-    pub(super) fn raise<E>(
+/// The pool's memory when thrashing was detected.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct MemoryAtDetection {
+    pub(super) budget: MemoryBudget,
+    /// The thrashing ontology's measured size, once a read reached its end.
+    pub(super) size: Option<ApproxBytes>,
+    pub(super) resident: ApproxBytes,
+}
+
+impl Thrash {
+    /// The typed error, naming the ontology, the reloads, the window and
+    /// the memory. Test builds panic here instead, with the same message,
+    /// so a test can never mask a thrash.
+    pub(super) fn raise<E, C: std::fmt::Debug>(
         self,
         ontology: &OntologyId,
-        content: DocumentDigest,
-    ) -> RegistryError<E, DocumentDigest> {
+        content: C,
+        memory: MemoryAtDetection,
+    ) -> RegistryError<E, C> {
+        let report = ThrashReport::new(self.reloads, self.window, self.load_time, memory.budget)
+            .with_size(memory.size)
+            .with_resident(memory.resident);
         if crate::TEST_ASSERTIONS {
-            panic!(
-                "thrashing on {ontology:?} ({content}): {} reloads in {:?} (load time {:?})",
-                self.reloads, self.window, self.load_time,
-            );
+            panic!("thrashing on {ontology} ({content:?}): {report}");
         }
         RegistryError::Thrashing {
             ontology: Box::new(ontology.clone()),
             content,
-            reloads: self.reloads,
-            window: self.window,
-            load_time: self.load_time,
+            report: Box::new(report),
         }
     }
 }
@@ -189,9 +196,15 @@ mod tests {
                 monitor.record_reload(now + Duration::from_millis(step), Duration::from_secs(1))
             })
             .expect("thrash");
+        let memory = super::MemoryAtDetection {
+            budget: owl_structural_model::MemoryBudget::mebibytes(4),
+            size: None,
+            resident: owl_structural_model::ApproxBytes::ZERO,
+        };
         let _: owl_structural_model::RegistryError<std::convert::Infallible, _> = report.raise(
             &owl_structural_model::OntologyId::anonymous(),
             crate::DocumentDigest::from_bytes([0; 32]),
+            memory,
         );
     }
 }

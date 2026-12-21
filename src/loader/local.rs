@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 ))]
 use owl_structural_model::DocumentSyntax;
 use owl_structural_model::{
-    DeclarationContext, DocumentSource, DocumentSummary, ImportIri, NoDeclarations, OntologyLoader,
-    OpenedDocument, SourceFingerprint,
+    DeclarationContext, DeclarationFacts, DocumentSource, DocumentSummary, ImportIri,
+    NoDeclarations, OntologyLoader, OpenedDocument, SourceFingerprint,
 };
 use tokio::sync::OnceCell;
 
@@ -113,7 +113,7 @@ impl LocalLoader {
     async fn summarize_source(
         &self,
         source: &DocumentSource,
-    ) -> Result<DocumentSummary, LoaderError> {
+    ) -> Result<DocumentSummary<DeclarationFacts>, LoaderError> {
         match source.syntax() {
             #[cfg(feature = "rdf-mapping")]
             syntax @ (DocumentSyntax::RdfXml
@@ -169,6 +169,8 @@ impl LocalLoaderBuilder {
 
 impl OntologyLoader for LocalLoader {
     type Error = LoaderError;
+    type Fingerprint = SourceFingerprint;
+    type Declarations = DeclarationFacts;
     type Items<D: DeclarationContext + 'static> = DocumentItems;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
@@ -180,7 +182,10 @@ impl OntologyLoader for LocalLoader {
         Ok(self.digests.of(file.path()).await?.into())
     }
 
-    async fn summarize(&self, source: &DocumentSource) -> Result<DocumentSummary, LoaderError> {
+    async fn summarize(
+        &self,
+        source: &DocumentSource,
+    ) -> Result<DocumentSummary<DeclarationFacts>, LoaderError> {
         self.summarize_source(source).await
     }
 

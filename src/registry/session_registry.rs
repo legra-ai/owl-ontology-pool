@@ -2,12 +2,14 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use owl_structural_model::OntologyPool;
+
 use super::{SessionRegistryBuilder, session::Session};
 use crate::InProcessPool;
 
 /// The reference [`OntologyRegistry`](owl_structural_model::OntologyRegistry):
-/// one per session, editor tab or validation run, over a shared
-/// [`InProcessPool`].
+/// one per session, editor tab or validation run, over a shared pool `P`,
+/// [`InProcessPool`] unless another is named.
 ///
 /// It resolves imports through its loader (for a
 /// [`LocalLoader`](crate::LocalLoader): `file:` IRIs, XML catalogs, then
@@ -22,21 +24,26 @@ use crate::InProcessPool;
 /// Requested versions come from [`VersionPin`](crate::VersionPin)s. The
 /// registry releases its admission pins as soon as it has read a header, so
 /// the pool may evict anything the registry resolved.
+///
+/// The registry uses its pool through the
+/// [`OntologyPool`] contract only, so it works over any pool and any loader
+/// that pool accepts: a [`ContentPool`](crate::ContentPool) of another
+/// content identity, or a pool of another crate.
 #[derive(Debug)]
-pub struct SessionRegistry<L> {
-    pool: InProcessPool,
+pub struct SessionRegistry<L, P: OntologyPool = InProcessPool> {
+    pool: P,
     loader: L,
-    session: Mutex<Session>,
+    session: Mutex<Session<P::ContentId>>,
 }
 
-impl<L> SessionRegistry<L> {
+impl<L, P: OntologyPool> SessionRegistry<L, P> {
     /// Start configuring a registry over `pool` and `loader`.
     #[must_use]
-    pub fn builder(pool: InProcessPool, loader: L) -> SessionRegistryBuilder<L> {
+    pub fn builder(pool: P, loader: L) -> SessionRegistryBuilder<L, P> {
         SessionRegistryBuilder::new(pool, loader)
     }
 
-    pub(super) fn new(pool: InProcessPool, loader: L, session: Session) -> Self {
+    pub(super) fn new(pool: P, loader: L, session: Session<P::ContentId>) -> Self {
         Self {
             pool,
             loader,
@@ -44,16 +51,16 @@ impl<L> SessionRegistry<L> {
         }
     }
 
-    pub(super) fn in_process_pool(&self) -> &InProcessPool {
+    pub(super) fn shared_pool(&self) -> &P {
         &self.pool
     }
 
-    pub(super) fn local_loader(&self) -> &L {
+    pub(super) fn own_loader(&self) -> &L {
         &self.loader
     }
 
     /// The session state; never held across an await.
-    pub(super) fn session(&self) -> MutexGuard<'_, Session> {
+    pub(super) fn session(&self) -> MutexGuard<'_, Session<P::ContentId>> {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

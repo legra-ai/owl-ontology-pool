@@ -68,13 +68,19 @@ the old name.
 
 A **pin** tells the pool "keep this one in memory until I release it".
 Reading an ontology gives you a **stream**: you pull one item at a
-time, the ontology's own annotations first and then its axioms, and while you are reading, the pool will not evict that ontology.
+time, the ontology's own annotations and its axioms, and while you are
+reading, the pool will not evict that ontology. Annotations and axioms come
+in the order of the document. Most formats put the annotations first, but an
+RDF document may mix them, so do not rely on it.
 
 ## Thrashing
 
 If a program keeps asking for ontologies in an order that forces the pool to
 evict and reload the same ontology again and again, the pool spends its time
 reloading instead of working. That is **thrashing**. The pool detects it and
-stops the run with a clear `Thrashing` error. Reading the closure in
+stops the run with a clear `Thrashing` error, which says how often the
+ontology was reloaded, in how much time, and how the ontology's size compares
+with the budget, so you can see whether the budget is too small or the order
+of reading is wrong. Reading the closure in
 **dependency order** (imported ontologies before the ones that import them),
 which the registry gives you, avoids it.

@@ -174,7 +174,7 @@ async fn a_reload_of_changed_bytes_fails_with_content_changed() {
             found,
         }) => {
             assert_eq!(*source_doc, *handle.source());
-            assert_eq!(expected, *handle.content());
+            assert_eq!(*expected, *handle.content());
             assert_ne!(found, expected);
         }
         other => panic!("expected ContentChanged, got {other:?}"),

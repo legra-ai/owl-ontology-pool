@@ -1,8 +1,6 @@
-//! The pool's content identity and memory measure.
+//! The content identity of byte documents.
 
 mod document_digest;
-mod item_size;
 mod source_identity;
 
 pub use document_digest::DocumentDigest;
-pub(crate) use item_size::ItemSizer;

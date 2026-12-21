@@ -12,8 +12,10 @@ use super::LoaderError;
 
 type Inner = Pin<Box<dyn Stream<Item = Result<DocumentItem, LoaderError>> + Send>>;
 
-/// One document's body, decoded only as the consumer pulls it: every
-/// ontology annotation, then the axioms.
+/// One document's body, decoded only as the consumer pulls it: ontology
+/// annotations and axioms, in the order of the document's syntax. The
+/// Functional-Style and OWL/XML grammars put the annotations first; an RDF
+/// document may interleave them with the axioms of its ontology node.
 ///
 /// The stream ends after the first error.
 pub struct DocumentItems(Inner);

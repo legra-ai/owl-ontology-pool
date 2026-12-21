@@ -1,6 +1,7 @@
 //! Every loader yields the ontology's own annotations, nested annotations
-//! included, before its axioms; the pool counts, evicts and reloads them
-//! with the axioms.
+//! included, in the body with its axioms; the pool counts, evicts and
+//! reloads them with the axioms. The order between annotations and axioms
+//! is the source's: the contract promises none.
 
 mod common;
 
@@ -47,18 +48,15 @@ fn annotations_of(body: &[DocumentItem]) -> Vec<Annotation> {
     annotations
 }
 
-/// Every ontology annotation precedes the first axiom.
-fn assert_annotations_first(body: &[DocumentItem]) {
+/// Whether every ontology annotation precedes the first axiom.
+fn annotations_come_first(body: &[DocumentItem]) -> bool {
     let first_axiom = body
         .iter()
         .position(|item| item.as_axiom().is_some())
         .unwrap_or(body.len());
-    assert!(
-        body[first_axiom..]
-            .iter()
-            .all(|item| item.as_axiom().is_some()),
-        "an ontology annotation follows an axiom: {body:?}"
-    );
+    body[first_axiom..]
+        .iter()
+        .all(|item| item.as_axiom().is_some())
 }
 
 /// `x`: a label annotated with a comment, and a version info.
@@ -78,12 +76,11 @@ async fn reference() -> Vec<Annotation> {
     annotations_of(&body_of_x(&fixture).await)
 }
 
-/// The annotations of `text`, written as `file`, in body order checked.
+/// The annotations of `text`, written as `file`.
 async fn annotations_in(file: &str, text: &str) -> Vec<Annotation> {
     let fixture = Fixture::new();
     fixture.write(file, text);
     let body = body_of_x(&fixture).await;
-    assert_annotations_first(&body);
     assert_eq!(
         body.iter().filter(|item| item.as_axiom().is_some()).count(),
         1
@@ -235,10 +232,12 @@ async fn json_ld_matches_functional() {
 }
 
 /// The ontology node is also an individual: its property assertion is an
-/// axiom read from the node's own triples, between its annotations.
+/// axiom read from the node's own triples, between its annotations. The
+/// body passes it on where the mapper yields it; nothing is held back to
+/// put the annotations first.
 #[cfg(feature = "turtle")]
 #[tokio::test]
-async fn an_axiom_of_the_ontology_node_waits_for_its_annotations_and_imports() {
+async fn an_axiom_of_the_ontology_node_interleaves_with_its_annotations() {
     let fixture = Fixture::new();
     fixture.write(
         "x.ttl",
@@ -251,7 +250,10 @@ async fn an_axiom_of_the_ontology_node_waits_for_its_annotations_and_imports() {
         ),
     );
     let body = body_of_x(&fixture).await;
-    assert_annotations_first(&body);
+    assert!(
+        !annotations_come_first(&body),
+        "the assertion on the ontology node arrives between its annotations: {body:?}"
+    );
     assert_eq!(annotations_of(&body).len(), 2);
     assert!(
         body.iter().any(|item| matches!(

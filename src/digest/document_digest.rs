@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-/// The BLAKE3-256 digest that identifies one document's content in an
-/// [`InProcessPool`](crate::InProcessPool).
+/// The BLAKE3-256 digest that identifies one byte document's content: the
+/// content identity of [`InProcessPool`](crate::InProcessPool).
 ///
 /// It is derived from the loader's source fingerprint and the document
 /// syntax ([`DocumentDigest::of_source`]), before anything is decoded. Equal

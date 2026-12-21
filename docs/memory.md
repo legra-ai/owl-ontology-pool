@@ -18,14 +18,15 @@ records them in a stub. No annotation or axiom is kept during resolution.
 An ontology's own annotations and its axioms are decoded on the first read,
 straight from the file to the reader, and kept afterwards if they fit.
 Annotations are held, counted, evicted and reloaded exactly like axioms: they
-are items of the same stream, ahead of the axioms. Byte-identical copies of a document
+are items of the same stream, kept in the order the document gave them. Byte-identical copies of a document
 therefore share memory wherever they are; copies that differ only in
 formatting do not.
 
 An RDF document (RDF/XML, Turtle, N-Triples, JSON-LD) decodes differently
 depending on the declarations of its imports, so its decoded copy is kept
 under its digest *and* the identity of that declaration context
-(`ContextIdentity`, a digest over the digests of the imports closure). Two
+(`ContextIdentity`, a digest over the content identities of the imports
+closure, valid within one process). Two
 registries that chose different versions of an import each get their own
 copy, and neither evicts the other's. Functional-Style and OWL/XML documents
 decode the same under any context and keep one copy per digest.
@@ -89,14 +90,25 @@ A loader whose fingerprint is a `SourceValidator` is compared by that
 validator alone; one without a trustworthy cheap check returns a digest of
 the bytes every time.
 
-## Stub facts
+## What a stub keeps
 
-A stub keeps the entities its ontology declares, with their kinds. It never
-keeps ontology annotations: their number and size have no bound, so they are
-evicted with the axioms. The declared entities
-survive eviction and form the declaration context an RDF document of the
-same closure is decoded under, so typing a property declared in an evicted
-import never reloads that import.
+A stub keeps the ontology's name, its content identity, where to reload it
+from, its header (the imports) and its **declarations**: which entities the
+ontology declares, with their kinds. It never keeps ontology annotations:
+their number and size have no bound, so they are evicted with the axioms.
+
+The declarations survive eviction and form the declaration context an RDF
+document of the same closure is decoded under, so typing a property declared
+in an evicted import never reloads that import.
+
+For `InProcessPool` the declarations are `DeclarationFacts`: a table in
+memory with one entry per declared entity. That memory is **not part of the
+budget** and is never evicted. It grows with the number of declarations, not
+with the axioms, and for the ontologies this pool is meant for (files you
+can open on one machine) it is small. It is still memory sized by the
+ontology, so it is listed under [limits](limits.md). A pool for ontologies
+kept in a database does not have to hold it: see
+[Reusing the pool for your own storage](reuse.md).
 
 ## Pins
 
@@ -128,8 +140,24 @@ ontology within five seconds is thrashing; reading a closure in dependency
 order, which reloads each ontology at most once, never is.
 
 On detection the read fails with `Thrashing`, which ends the run that saw
-it: do not retry. Test builds panic at the detection point instead, with the
-same details, so a test cannot hide a thrash.
+it: do not retry. The error names the ontology and carries a `ThrashReport`:
+
+| In the report | Meaning |
+| --- | --- |
+| `reloads()`, `window()` | How many reloads, in how much time |
+| `load_time()` | How long one load of this ontology takes |
+| `budget()` | The pool's memory budget |
+| `size()` | The measured size of this ontology, once one read reached its end |
+| `resident()` | The memory of everything resident when the thrash was detected |
+| `cause()` | `OntologyExceedsBudget`: the ontology alone is larger than the budget, so no reading order helps. `EvictedBetweenReads`: it fits, but other reads pushed it out each time |
+
+The message says the same in words, for example: *"thrashing on
+https://example.org/upper: 6 reloads in 1s (load time 40ms); budget 4.0 MiB,
+3.0 MiB resident; the ontology (12.0 MiB) is larger than the budget, so it is
+decoded on every read: raise the budget or read it once"*.
+
+Test builds panic at the detection point instead, with the same message, so
+a test cannot hide a thrash.
 
 ## Measured on FIBO
 

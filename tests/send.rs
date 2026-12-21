@@ -1,10 +1,12 @@
 //! Every registry and pool future is `Send`, so it can run on any executor.
 
 use futures_util::FutureExt;
-use owl_ontology_pool::{InProcessPool, LocalLoader, MemoryBudget, PoolPin, SessionRegistry};
+use owl_ontology_pool::{
+    DocumentDigest, InProcessPool, LocalLoader, MemoryBudget, PoolPin, SessionRegistry,
+};
 use owl_structural_model::{
-    DocumentLocation, DocumentSource, DocumentSyntax, ImportIri, OntologyHandle, OntologyId,
-    OntologyPin, OntologyPool, OntologyRegistry,
+    DeclarationFacts, DocumentLocation, DocumentSource, DocumentSyntax, ImportIri, OntologyHandle,
+    OntologyId, OntologyPin, OntologyPool, OntologyRegistry,
 };
 
 fn send<T: Send>(_: &T) {}
@@ -22,14 +24,23 @@ fn registry_and_pool_futures_are_send() {
     );
     let handle = OntologyHandle::new(
         OntologyId::named(iri),
-        owl_ontology_pool::DocumentDigest::from_bytes([0; 32]),
+        DocumentDigest::from_bytes([0; 32]),
         source.clone(),
     );
     send(&registry.resolve(&root));
     send(&registry.items(&handle));
     send(&pool.admit(&loader, source));
-    send(&pool.items(&loader, &handle, pool.declarations([&handle])));
-    let pin: PoolPin = pool.pin(&handle);
+    let scope = [handle.clone()];
+    let declarations = pool.declarations(&loader, &scope);
+    send(&declarations);
+    send(&registry.declarations(&handle));
+    let context = pool
+        .declarations(&loader, &[])
+        .now_or_never()
+        .expect("answered from the stubs")
+        .expect("an empty scope");
+    send(&pool.items(&loader, &handle, context));
+    let pin: PoolPin<DocumentDigest, DeclarationFacts> = pool.pin(&handle);
     let release = pin.release();
     send(&release);
     assert!(

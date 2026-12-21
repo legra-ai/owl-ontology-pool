@@ -1,5 +1,5 @@
 //! The body of one RDF document, as the mapper's document reader yields
-//! it: the ontology annotations, then the axioms.
+//! it: ontology annotations and axioms, in the reader's order.
 
 use std::{
     pin::Pin,
@@ -16,15 +16,16 @@ use rdf_structural_model::GraphName;
 
 use super::{
     generator::{Generator, Yield},
-    held::OntologyNode,
     lookup::ContextLookup,
+    ontology_node::OntologyNode,
 };
 use crate::{LoaderError, MappingRefusals};
 
 type Item = Result<DocumentItem, LoaderError>;
 
-/// Streams a document's body, one item per pull: every ontology annotation
-/// with its nested annotations, then the axioms. The reader borrows the
+/// Streams a document's body, one item per pull: ontology annotations with
+/// their nested annotations, and axioms, in the order the reader yields
+/// them. Nothing is reordered or held back. The reader borrows the
 /// index it reads, so both live in one producer future that hands each item
 /// over a one-item channel.
 pub(super) struct MappedItems {
@@ -82,11 +83,6 @@ impl<D: DeclarationContext + 'static> Producer<D> {
             };
             let (root, outcome) = entry.into_parts().1.into_parts();
             let subject = root.subject();
-            for axiom in node.leave_at(subject) {
-                if !out.send(Ok(DocumentItem::Axiom(axiom))).await {
-                    return;
-                }
-            }
             let item = match outcome {
                 Ok(MappedItem::Ontology(_)) => {
                     node.found(subject);
@@ -102,10 +98,7 @@ impl<D: DeclarationContext + 'static> Producer<D> {
                 Ok(MappedItem::Header(HeaderItem::Annotation(annotation))) => {
                     Ok(DocumentItem::ontology_annotation(annotation))
                 }
-                Ok(MappedItem::Axiom(axiom)) => match node.place(subject, *axiom) {
-                    Some(item) => Ok(item),
-                    None => continue,
-                },
+                Ok(MappedItem::Axiom(axiom)) => Ok(DocumentItem::Axiom(*axiom)),
                 Err(error) => match &self.refusals {
                     MappingRefusals::Skip(tally) => {
                         tally.count(&Self::kind(&error));
@@ -116,11 +109,6 @@ impl<D: DeclarationContext + 'static> Producer<D> {
             };
             let failed = item.is_err();
             if !out.send(item).await || failed {
-                return;
-            }
-        }
-        for axiom in node.leave() {
-            if !out.send(Ok(DocumentItem::Axiom(axiom))).await {
                 return;
             }
         }

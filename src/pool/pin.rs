@@ -8,32 +8,30 @@ use std::{
     },
 };
 
-use owl_structural_model::{OntologyHandle, OntologyPin};
+use owl_structural_model::{ApproxBytes, OntologyHandle, OntologyPin};
 
-use super::{ApproxBytes, in_process::Shared};
-use crate::DocumentDigest;
+use super::{ContentKey, content_pool::Shared};
 
-/// A pin on one ontology of an [`InProcessPool`](crate::InProcessPool): while
+/// A pin on one ontology of a [`ContentPool`](crate::ContentPool): while
 /// it is held the pool does not evict the ontology.
 ///
 /// Release it with [`OntologyPin::release`] (or [`PoolPin::unpin`]), which
 /// also lets the pool evict down to its budget. Dropping it instead only
 /// decrements the pin count and counts a dropped pin; in test builds it also
 /// fails an assertion, because a forgotten pin is a bug.
-#[derive(Debug)]
-pub struct PoolPin {
-    handle: OntologyHandle<DocumentDigest>,
+pub struct PoolPin<C, D> {
+    handle: OntologyHandle<C>,
     count: Arc<AtomicUsize>,
-    shared: Arc<Shared>,
+    shared: Arc<Shared<C, D>>,
     armed: bool,
 }
 
-impl PoolPin {
+impl<C: ContentKey, D> PoolPin<C, D> {
     /// Pin; the caller holds the pool lock, so eviction cannot interleave.
     pub(super) fn new(
-        handle: OntologyHandle<DocumentDigest>,
+        handle: OntologyHandle<C>,
         count: &Arc<AtomicUsize>,
-        shared: &Arc<Shared>,
+        shared: &Arc<Shared<C, D>>,
     ) -> Self {
         count.fetch_add(1, Ordering::AcqRel);
         Self {
@@ -54,10 +52,10 @@ impl PoolPin {
     }
 }
 
-impl OntologyPin<DocumentDigest> for PoolPin {
+impl<C: ContentKey, D: Send + Sync> OntologyPin<C> for PoolPin<C, D> {
     type Error = Infallible;
 
-    fn handle(&self) -> &OntologyHandle<DocumentDigest> {
+    fn handle(&self) -> &OntologyHandle<C> {
         &self.handle
     }
 
@@ -67,7 +65,17 @@ impl OntologyPin<DocumentDigest> for PoolPin {
     }
 }
 
-impl Drop for PoolPin {
+impl<C: std::fmt::Debug, D> std::fmt::Debug for PoolPin<C, D> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PoolPin")
+            .field("handle", &self.handle)
+            .field("armed", &self.armed)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<C, D> Drop for PoolPin<C, D> {
     fn drop(&mut self) {
         if !self.armed {
             return;
@@ -76,9 +84,8 @@ impl Drop for PoolPin {
         self.shared.count_drop();
         if crate::TEST_ASSERTIONS && !std::thread::panicking() {
             panic!(
-                "pin on {:?} ({}) released by Drop; call release()",
-                self.handle.id(),
-                self.handle.content()
+                "pin on {} released by Drop; call release()",
+                self.handle.id()
             );
         }
     }

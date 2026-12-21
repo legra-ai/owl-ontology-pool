@@ -13,33 +13,31 @@ use std::{
 use futures_core::Stream;
 use owl_structural_model::{DocumentItem, RegistryError};
 
-use crate::DocumentDigest;
-
 /// Ties a stream to its pool borrow and error type without owning either.
-type Marker<'p, E> = PhantomData<(&'p (), fn() -> E)>;
-type Item<E> = Result<DocumentItem, RegistryError<E, DocumentDigest>>;
-type Decoding<'p, E> = Pin<Box<dyn Stream<Item = Item<E>> + Send + 'p>>;
+type Marker<'p, E, C> = PhantomData<(&'p (), fn() -> (E, C))>;
+type Item<E, C> = Result<DocumentItem, RegistryError<E, C>>;
+type Decoding<'p, E, C> = Pin<Box<dyn Stream<Item = Item<E, C>> + Send + 'p>>;
 
 /// The body of one ontology, pulled one item at a time: its ontology
-/// annotations, then its axioms.
+/// annotations and its axioms, in the order the loader decodes them.
 ///
 /// Either a resident copy, which the pool does not evict while the stream
 /// exists, or a decoding straight from the loader, produced only as the
 /// consumer pulls. A decoding that fits the budget becomes resident when it
 /// ends; one that does not is never held whole.
-pub struct PoolItems<'p, E>(Source<'p, E>);
+pub struct PoolItems<'p, E, C>(Source<'p, E, C>);
 
-enum Source<'p, E> {
+enum Source<'p, E, C> {
     Resident {
         items: Arc<Vec<DocumentItem>>,
         next: usize,
         _reading: Reading,
-        _marker: Marker<'p, E>,
+        _marker: Marker<'p, E, C>,
     },
-    Decoding(Decoding<'p, E>),
+    Decoding(Decoding<'p, E, C>),
 }
 
-impl<'p, E> PoolItems<'p, E> {
+impl<'p, E, C> PoolItems<'p, E, C> {
     pub(super) fn resident(items: Arc<Vec<DocumentItem>>, streams: &Arc<AtomicUsize>) -> Self {
         Self(Source::Resident {
             items,
@@ -49,13 +47,13 @@ impl<'p, E> PoolItems<'p, E> {
         })
     }
 
-    pub(super) fn decoding(stream: impl Stream<Item = Item<E>> + Send + 'p) -> Self {
+    pub(super) fn decoding(stream: impl Stream<Item = Item<E, C>> + Send + 'p) -> Self {
         Self(Source::Decoding(Box::pin(stream)))
     }
 }
 
-impl<E> Stream for PoolItems<'_, E> {
-    type Item = Item<E>;
+impl<E, C> Stream for PoolItems<'_, E, C> {
+    type Item = Item<E, C>;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         match &mut self.0 {
@@ -79,7 +77,7 @@ impl<E> Stream for PoolItems<'_, E> {
     }
 }
 
-impl<E> std::fmt::Debug for PoolItems<'_, E> {
+impl<E, C> std::fmt::Debug for PoolItems<'_, E, C> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.0 {
             Source::Resident { items, next, .. } => formatter
