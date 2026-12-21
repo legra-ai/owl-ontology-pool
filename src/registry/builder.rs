@@ -30,9 +30,17 @@ impl<L, P: OntologyPool> SessionRegistryBuilder<L, P> {
         self
     }
 
+    /// Add several pins: those of an application's own configuration, for
+    /// instance.
+    #[must_use]
+    pub fn pin_versions(mut self, pins: impl IntoIterator<Item = VersionPin>) -> Self {
+        self.pins.extend(pins);
+        self
+    }
+
     /// The configured registry.
     #[must_use]
     pub fn build(self) -> SessionRegistry<L, P> {
-        SessionRegistry::new(self.pool, self.loader, Session::with_pins(self.pins))
+        SessionRegistry::with_session(self.pool, self.loader, Session::with_pins(self.pins))
     }
 }

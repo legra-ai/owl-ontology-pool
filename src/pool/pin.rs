@@ -17,8 +17,9 @@ use super::{ContentKey, content_pool::Shared};
 ///
 /// Release it with [`OntologyPin::release`] (or [`PoolPin::unpin`]), which
 /// also lets the pool evict down to its budget. Dropping it instead only
-/// decrements the pin count and counts a dropped pin; in test builds it also
-/// fails an assertion, because a forgotten pin is a bug.
+/// decrements the pin count and counts a dropped pin; a pool built with
+/// [`FaultResponse::Panic`](super::FaultResponse::Panic) also panics there,
+/// because a forgotten pin is a bug a test should not pass with.
 pub struct PoolPin<C, D> {
     handle: OntologyHandle<C>,
     count: Arc<AtomicUsize>,
@@ -82,7 +83,7 @@ impl<C, D> Drop for PoolPin<C, D> {
         }
         self.count.fetch_sub(1, Ordering::AcqRel);
         self.shared.count_drop();
-        if crate::TEST_ASSERTIONS && !std::thread::panicking() {
+        if self.shared.fault_response().panics() && !std::thread::panicking() {
             panic!(
                 "pin on {} released by Drop; call release()",
                 self.handle.id()

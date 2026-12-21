@@ -6,7 +6,8 @@ through `owl-ontology-pool`'s `SessionRegistry` and `InProcessPool`, with a
 memory budget smaller than FIBO, then reads every ontology in dependency
 order. It asserts that the budget forced eviction, that every content was
 stored once and reloaded at most once, and that no thrash occurred (the
-harness enables `test-assertions`, so a thrash would panic). It prints the
+harness builds its pool with `PoolSettings::for_tests`, so a thrash would
+panic). It prints the
 pool's counters, the time of each phase, the peak resident set size and one
 row per ontology (loads, reloads, approximate size).
 

@@ -7,6 +7,8 @@ use std::{
 
 use owl_structural_model::{ApproxBytes, MemoryBudget, OntologyId, RegistryError, ThrashReport};
 
+use super::FaultResponse;
+
 /// The fixed thrash rule of [`ContentPool`](crate::ContentPool).
 ///
 /// For each content, the pool keeps the reloads that ended within a trailing
@@ -113,18 +115,19 @@ pub(super) struct MemoryAtDetection {
 
 impl Thrash {
     /// The typed error, naming the ontology, the reloads, the window and
-    /// the memory. Test builds panic here instead, with the same message,
-    /// so a test can never mask a thrash.
+    /// the memory. Under [`FaultResponse::Panic`] this panics instead, with
+    /// the same message, so a test can never mask a thrash.
     pub(super) fn raise<E, C: std::fmt::Debug>(
         self,
         ontology: &OntologyId,
         content: C,
         memory: MemoryAtDetection,
+        response: FaultResponse,
     ) -> RegistryError<E, C> {
         let report = ThrashReport::new(self.reloads, self.window, self.load_time, memory.budget)
             .with_size(memory.size)
             .with_resident(memory.resident);
-        if crate::TEST_ASSERTIONS {
+        if response.panics() {
             panic!("thrashing on {ontology} ({content:?}): {report}");
         }
         RegistryError::Thrashing {
@@ -188,7 +191,23 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "thrashing on")]
-    fn test_builds_panic_on_thrash() {
+    fn the_panic_response_panics_on_thrash() {
+        let _ = raise(super::FaultResponse::Panic);
+    }
+
+    #[test]
+    fn the_report_response_returns_the_typed_error() {
+        let error = raise(super::FaultResponse::Report);
+        assert!(matches!(
+            error,
+            owl_structural_model::RegistryError::Thrashing { .. }
+        ));
+    }
+
+    type Raised =
+        owl_structural_model::RegistryError<std::convert::Infallible, crate::DocumentDigest>;
+
+    fn raise(response: super::FaultResponse) -> Raised {
         let mut monitor = ThrashMonitor::default();
         let now = Instant::now();
         let report = (1..=8)
@@ -201,10 +220,11 @@ mod tests {
             size: None,
             resident: owl_structural_model::ApproxBytes::ZERO,
         };
-        let _: owl_structural_model::RegistryError<std::convert::Infallible, _> = report.raise(
+        report.raise(
             &owl_structural_model::OntologyId::anonymous(),
             crate::DocumentDigest::from_bytes([0; 32]),
             memory,
-        );
+            response,
+        )
     }
 }

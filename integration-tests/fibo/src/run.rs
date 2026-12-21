@@ -9,7 +9,7 @@ use std::{
 use futures_util::StreamExt;
 use owl_ontology_pool::{
     ContentReport, DocumentDigest, FileLocation, InProcessPool, LocalLoader, MappingRefusals,
-    MemoryBudget, PoolStats, RefusalTally, SessionRegistry, XmlCatalog,
+    MemoryBudget, PoolSettings, PoolStats, RefusalTally, SessionRegistry, XmlCatalog,
 };
 use owl_structural_model::{DocumentItem, ImportIri, OntologyRegistry};
 
@@ -94,7 +94,7 @@ impl FiboRun {
             .build();
         let stubs = config.cache.join("fibo-stubs");
         let loader = StubbingLoader::new(inner, stubs);
-        let pool = InProcessPool::new(config.budget);
+        let pool = InProcessPool::from_config(&PoolSettings::for_tests(config.budget));
         let registry = SessionRegistry::builder(pool.clone(), loader).build();
         let root = FileLocation::try_from_path(&tree.join(&config.root))
             .and_then(|file| file.location())

@@ -6,7 +6,7 @@
 mod common;
 
 use common::{EX, Fixture, drain, import, iri, tiny_budget};
-use owl_ontology_pool::{InProcessPool, LocalLoader, MappingRefusals, SessionRegistry};
+use owl_ontology_pool::{LocalLoader, MappingRefusals, SessionRegistry};
 use owl_structural_model::{
     Axiom, DeclarationContext, EntityKind, OntologyHandle, OntologyPool, OntologyRegistry,
     RegistryError, Residency,
@@ -46,7 +46,7 @@ fn member(
 #[tokio::test]
 async fn imported_declarations_type_the_rdf_mapping_without_loading_the_import() {
     let fixture = closure();
-    let pool = InProcessPool::new(tiny_budget());
+    let pool = common::pool(tiny_budget());
     let registry = fixture.registry(&pool);
     let resolution = registry.resolve(&import("a")).await.unwrap();
     let (a, b) = (member(&resolution, "a"), member(&resolution, "b"));
@@ -85,7 +85,7 @@ async fn imported_declarations_type_the_rdf_mapping_without_loading_the_import()
 #[tokio::test]
 async fn without_the_import_the_assertion_is_refused() {
     let fixture = closure();
-    let pool = InProcessPool::new(tiny_budget());
+    let pool = common::pool(tiny_budget());
     let loader = LocalLoader::builder()
         .directory(fixture.path())
         .mapping_refusals(MappingRefusals::Fail)
@@ -115,7 +115,7 @@ async fn without_the_import_the_assertion_is_refused() {
 #[tokio::test]
 async fn a_handle_from_elsewhere_is_not_resolved() {
     let fixture = closure();
-    let pool = InProcessPool::new(tiny_budget());
+    let pool = common::pool(tiny_budget());
     let resolved = fixture.registry(&pool).resolve(&import("a")).await.unwrap();
     let stranger = fixture.registry(&pool);
     let a = member(&resolved, "a");
@@ -146,7 +146,7 @@ async fn registries_with_different_import_versions_keep_distinct_decodings() {
         "b2.ofn",
         &format!("Ontology(<{EX}b> <{EX}b/2>\nDeclaration(AnnotationProperty(<{EX}b#p>))\n)\n"),
     );
-    let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
+    let pool = common::pool(MemoryBudget::mebibytes(16));
     let pinned = |version: &str| {
         SessionRegistry::builder(pool.clone(), fixture.loader())
             .pin_version(VersionPin::new(iri("b"), iri(version)))
@@ -201,7 +201,7 @@ impl DeclarationContext for WaitingContext {
 #[tokio::test]
 async fn a_context_that_waits_types_the_rdf_mapping() {
     let fixture = closure();
-    let pool = InProcessPool::new(tiny_budget());
+    let pool = common::pool(tiny_budget());
     let registry = fixture.registry(&pool);
     let resolution = registry.resolve(&import("a")).await.unwrap();
     let a = member(&resolution, "a");

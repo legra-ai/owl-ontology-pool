@@ -1,11 +1,13 @@
 //! Admission deduplicates by fingerprint before reading any further.
 
+#![cfg(feature = "owl-functional")]
+
 mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{Fixture, import};
-use owl_ontology_pool::{InProcessPool, LoaderError, LocalLoader, MemoryBudget, SessionRegistry};
+use owl_ontology_pool::{LoaderError, LocalLoader, MemoryBudget, SessionRegistry};
 use owl_structural_model::{
     DeclarationContext, DeclarationFacts, DocumentSource, DocumentSummary, ImportIri,
     OntologyLoader, OntologyRegistry, OpenedDocument, RegistryError, SourceFingerprint,
@@ -65,7 +67,7 @@ async fn identical_bytes_elsewhere_are_admitted_without_summarizing_or_decoding(
     for fixture in [&first, &second] {
         fixture.functional("a.ofn", "a", None, &[], &["A"]);
     }
-    let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
+    let pool = common::pool(MemoryBudget::mebibytes(16));
     let one = SessionRegistry::builder(pool.clone(), counting(&first)).build();
     let two = SessionRegistry::builder(pool.clone(), counting(&second)).build();
     one.resolve(&import("a")).await.unwrap();
@@ -81,7 +83,7 @@ async fn identical_bytes_elsewhere_are_admitted_without_summarizing_or_decoding(
 async fn changed_bytes_are_refused_before_decoding() {
     let fixture = Fixture::new();
     let path = fixture.functional("a.ofn", "a", None, &[], &["A"]);
-    let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
+    let pool = common::pool(MemoryBudget::mebibytes(16));
     let registry = SessionRegistry::builder(pool.clone(), counting(&fixture)).build();
     let resolution = registry.resolve(&import("a")).await.unwrap();
     let handle = resolution

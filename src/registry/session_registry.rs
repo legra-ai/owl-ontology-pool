@@ -12,7 +12,7 @@ use crate::InProcessPool;
 /// [`InProcessPool`] unless another is named.
 ///
 /// It resolves imports through its loader (for a
-/// [`LocalLoader`](crate::LocalLoader): `file:` IRIs, XML catalogs, then
+/// `LocalLoader` (feature `local-files`): `file:` IRIs, XML catalogs, then
 /// directories), always pins a version for each import, admits each
 /// document to the pool, and condenses the closure with
 /// [`ImportGraphBuilder`](owl_structural_model::ImportGraphBuilder), which
@@ -37,13 +37,21 @@ pub struct SessionRegistry<L, P: OntologyPool = InProcessPool> {
 }
 
 impl<L, P: OntologyPool> SessionRegistry<L, P> {
+    /// A registry over `pool` and `loader` that pins no version up front.
+    /// An inherent function of the generic type, so it is callable through
+    /// a type alias (`MyRegistry::new(pool, loader)`).
+    #[must_use]
+    pub fn new(pool: P, loader: L) -> Self {
+        Self::builder(pool, loader).build()
+    }
+
     /// Start configuring a registry over `pool` and `loader`.
     #[must_use]
     pub fn builder(pool: P, loader: L) -> SessionRegistryBuilder<L, P> {
         SessionRegistryBuilder::new(pool, loader)
     }
 
-    pub(super) fn new(pool: P, loader: L, session: Session<P::ContentId>) -> Self {
+    pub(super) fn with_session(pool: P, loader: L, session: Session<P::ContentId>) -> Self {
         Self {
             pool,
             loader,

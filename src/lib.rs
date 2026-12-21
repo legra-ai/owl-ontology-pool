@@ -1,25 +1,25 @@
 #![doc = include_str!("../README.md")]
 
+#[cfg(feature = "local-files")]
 mod catalog;
 mod digest;
+#[cfg(feature = "local-files")]
 mod loader;
 mod pool;
 mod registry;
 
+#[cfg(feature = "local-files")]
 pub use catalog::XmlCatalog;
 pub use digest::DocumentDigest;
+#[cfg(feature = "local-files")]
 pub use loader::{
     DocumentItems, FileLocation, LoaderError, LocalLoader, LocalLoaderBuilder, MappingRefusals,
     RefusalTally,
 };
 pub use owl_structural_model::{ApproxBytes, MemoryBudget};
 pub use pool::{
-    ContentKey, ContentPool, ContentReport, ContextIdentity, InProcessPool, PoolItems, PoolPin,
-    PoolStats, ScopeDeclarations, ThrashPolicy,
+    ContentKey, ContentPool, ContentReport, ContextIdentity, FaultResponse, ForeignDeclarations,
+    InProcessPool, LoaderDeclarations, LoaderLookup, PoolConfig, PoolItems, PoolPin, PoolSettings,
+    PoolStats, ScopeDeclarations, StubDeclarations, ThrashPolicy,
 };
 pub use registry::{SessionRegistry, SessionRegistryBuilder, VersionPin};
-
-/// True when this build panics on thrashing and asserts on pins released by
-/// `Drop`: unit tests of this crate and builds with the `test-assertions`
-/// feature. Production builds count and return errors instead.
-pub const TEST_ASSERTIONS: bool = cfg!(any(test, feature = "test-assertions"));

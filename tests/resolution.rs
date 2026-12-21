@@ -1,6 +1,8 @@
 //! Import resolution: catalogs, directories, version pins, cycles and
 //! divergent ontologies.
 
+#![cfg(feature = "owl-functional")]
+
 mod common;
 
 use common::{EX, Fixture, import, iri};
@@ -10,7 +12,7 @@ use owl_ontology_pool::{
 use owl_structural_model::{OntologyRegistry, RegistryDiagnostic, RegistryError};
 
 fn pool() -> InProcessPool {
-    InProcessPool::new(MemoryBudget::mebibytes(16))
+    common::pool(MemoryBudget::mebibytes(16))
 }
 
 #[tokio::test]

@@ -4,16 +4,32 @@ use std::fmt;
 
 use owl_structural_model::{ApproxBytes, MemoryBudget, OntologyId};
 
+/// What a pool has counted so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Counters {
+    pub(super) loads: u64,
+    pub(super) reloads: u64,
+    pub(super) refused: u64,
+    pub(super) abandoned: u64,
+    pub(super) deduplicated: u64,
+    pub(super) evictions: u64,
+}
+
 /// Counters and memory of one pool at one moment.
+///
+/// Every read that goes to the source ends in exactly one of four
+/// counters: [`loads`](Self::loads) or [`reloads`](Self::reloads) when it
+/// decoded the body to its end, [`refused_loads`](Self::refused_loads) when
+/// the pool refused it before anything was decoded, and
+/// [`abandoned_loads`](Self::abandoned_loads) when decoding began and
+/// stopped early. A read still in progress is in none of them yet, and a
+/// read served from the resident copy never is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PoolStats {
     budget: MemoryBudget,
     resident: ApproxBytes,
     peak: ApproxBytes,
-    loads: u64,
-    reloads: u64,
-    deduplicated: u64,
-    evictions: u64,
+    counters: Counters,
     released_pins: u64,
     dropped_pins: u64,
 }
@@ -23,16 +39,13 @@ impl PoolStats {
         budget: MemoryBudget,
         resident: ApproxBytes,
         peak: ApproxBytes,
-        [loads, reloads, deduplicated, evictions]: [u64; 4],
+        counters: Counters,
     ) -> Self {
         Self {
             budget,
             resident,
             peak,
-            loads,
-            reloads,
-            deduplicated,
-            evictions,
+            counters,
             released_pins: 0,
             dropped_pins: 0,
         }
@@ -62,29 +75,49 @@ impl PoolStats {
         self.peak
     }
 
-    /// Contents stored for the first time, or again after an admission
-    /// found them evicted.
+    /// Completed first loads: reads that decoded a body from its source
+    /// to its end, the first time for that body. The source was verified
+    /// against the stub before decoding began.
     #[must_use]
     pub fn loads(&self) -> u64 {
-        self.loads
+        self.counters.loads
     }
 
-    /// Reads that found their content evicted and reloaded it.
+    /// Completed reloads: reads that decoded a body from its source to its
+    /// end again, because it had been evicted or is too large to keep.
     #[must_use]
     pub fn reloads(&self) -> u64 {
-        self.reloads
+        self.counters.reloads
     }
 
-    /// Admissions whose content was already resident and stored nothing.
+    /// Reads the pool refused before anything was decoded: the source's
+    /// content was no longer the stub's
+    /// ([`ContentChanged`](owl_structural_model::RegistryError::ContentChanged)),
+    /// the loader failed to fingerprint or open it, or the pool was
+    /// thrashing on it. None of these is a load.
+    #[must_use]
+    pub fn refused_loads(&self) -> u64 {
+        self.counters.refused
+    }
+
+    /// Reads that began decoding and stopped before the end of the source:
+    /// the reader dropped the stream, or the source failed part-way.
+    #[must_use]
+    pub fn abandoned_loads(&self) -> u64 {
+        self.counters.abandoned
+    }
+
+    /// Admissions whose content the pool already knew: nothing was
+    /// summarized or stored.
     #[must_use]
     pub fn deduplicated(&self) -> u64 {
-        self.deduplicated
+        self.counters.deduplicated
     }
 
     /// Ontologies evicted to stubs.
     #[must_use]
     pub fn evictions(&self) -> u64 {
-        self.evictions
+        self.counters.evictions
     }
 
     /// Pins released with `release`.
@@ -104,15 +137,17 @@ impl fmt::Display for PoolStats {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "budget {}, resident {}, peak {}, loads {}, reloads {}, deduplicated {}, \
-             evictions {}, pins released {} / dropped {}",
+            "budget {}, resident {}, peak {}, loads {}, reloads {}, refused loads {}, \
+             abandoned loads {}, deduplicated {}, evictions {}, pins released {} / dropped {}",
             self.budget.limit(),
             self.resident,
             self.peak,
-            self.loads,
-            self.reloads,
-            self.deduplicated,
-            self.evictions,
+            self.counters.loads,
+            self.counters.reloads,
+            self.counters.refused,
+            self.counters.abandoned,
+            self.counters.deduplicated,
+            self.counters.evictions,
             self.released_pins,
             self.dropped_pins,
         )
@@ -168,13 +203,15 @@ impl<C> ContentReport<C> {
         self.size
     }
 
-    /// Times the axioms were stored by an admission.
+    /// Completed first loads of this content: one per declaration context
+    /// it was decoded under.
     #[must_use]
     pub fn loads(&self) -> u32 {
         self.loads
     }
 
-    /// Times a read reloaded the axioms after eviction.
+    /// Completed reloads of this content: bodies decoded to their end
+    /// again.
     #[must_use]
     pub fn reloads(&self) -> u32 {
         self.reloads

@@ -6,7 +6,10 @@ use std::fmt;
 /// content identity of [`InProcessPool`](crate::InProcessPool).
 ///
 /// It is derived from the loader's source fingerprint and the document
-/// syntax ([`DocumentDigest::of_source`]), before anything is decoded. Equal
+/// syntax (`DocumentDigest::of_source`, with the `byte-digest` feature),
+/// before anything is decoded. Without that feature it is a plain 32-byte
+/// value: a loader that computes its own digest names it as its
+/// fingerprint. Equal
 /// digests mean identical bytes in the same syntax, so identical axioms
 /// under the same declaration context. The order of digests is the byte order of the hash: total, and the same on
 /// every machine.
@@ -33,6 +36,7 @@ impl DocumentDigest {
     }
 }
 
+#[cfg(feature = "byte-digest")]
 impl From<blake3::Hash> for DocumentDigest {
     fn from(hash: blake3::Hash) -> Self {
         Self(*hash.as_bytes())

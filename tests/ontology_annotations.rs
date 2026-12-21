@@ -3,6 +3,13 @@
 //! reloads them with the axioms. The order between annotations and axioms
 //! is the source's: the contract promises none.
 
+#![cfg(feature = "local-files")]
+#![allow(
+    dead_code,
+    unused_imports,
+    reason = "each selection of syntax features uses a subset"
+)]
+
 mod common;
 
 use common::{EX, Fixture, drain_annotations, drain_items, import};
@@ -31,7 +38,7 @@ async fn handles(
 /// The body of ontology `x`, which imports `b`, read through a registry.
 async fn body_of_x(fixture: &Fixture) -> Vec<DocumentItem> {
     fixture.functional("b.ofn", "b", None, &[], &[]);
-    let registry = fixture.registry(&InProcessPool::new(MemoryBudget::mebibytes(16)));
+    let registry = fixture.registry(&common::pool(MemoryBudget::mebibytes(16)));
     let handles = handles(&registry, "x").await;
     assert_eq!(handles.len(), 2, "the import after the annotations is read");
     drain_items(registry.items(&handles[1]).await.unwrap()).await
@@ -137,7 +144,7 @@ async fn owl_xml_refuses_an_ontology_annotation_after_an_axiom() {
         ),
     );
     // Admission summarizes the document, which reads its whole body.
-    let registry = fixture.registry(&InProcessPool::new(MemoryBudget::mebibytes(16)));
+    let registry = fixture.registry(&common::pool(MemoryBudget::mebibytes(16)));
     let failure = registry.resolve(&import("x")).await.unwrap_err();
     assert!(
         matches!(failure, RegistryError::Source(LoaderError::Decode { .. })),
@@ -272,7 +279,7 @@ async fn annotations_are_reloaded_after_eviction() {
     fixture.functional("b.ofn", "b", None, &[], &["B1", "B2", "B3", "B4"]);
     // Room for either ontology, never for both.
     let sizes = {
-        let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
+        let pool = common::pool(MemoryBudget::mebibytes(16));
         let registry = fixture.registry(&pool);
         for handle in handles(&registry, "x").await {
             drain_items(registry.items(&handle).await.unwrap()).await;
@@ -283,7 +290,7 @@ async fn annotations_are_reloaded_after_eviction() {
             .max()
             .unwrap()
     };
-    let pool = InProcessPool::new(MemoryBudget::bytes(sizes));
+    let pool = common::pool(MemoryBudget::bytes(sizes));
     let registry = fixture.registry(&pool);
     let handles = handles(&registry, "x").await;
     let (b, x) = (&handles[0], &handles[1]);
@@ -317,7 +324,7 @@ async fn annotations_count_toward_the_memory_of_their_ontology() {
              Declaration(Class(<{EX}A>))\n)\n"
         ),
     );
-    let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
+    let pool = common::pool(MemoryBudget::mebibytes(16));
     let registry = fixture.registry(&pool);
     let mut sizes = Vec::new();
     for root in ["plain", "noted"] {
@@ -330,7 +337,7 @@ async fn annotations_count_toward_the_memory_of_their_ontology() {
 
     // A budget that holds the axiom but not the annotation never keeps the
     // annotated ontology: its annotation is streamed through, not dropped.
-    let small = InProcessPool::new(MemoryBudget::bytes(sizes[0] + 1024));
+    let small = common::pool(MemoryBudget::bytes(sizes[0] + 1024));
     let registry = fixture.registry(&small);
     let handle = handles(&registry, "noted").await.remove(0);
     let annotations = drain_annotations(registry.items(&handle).await.unwrap()).await;

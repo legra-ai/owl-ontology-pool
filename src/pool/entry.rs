@@ -17,6 +17,8 @@ use super::{ContextIdentity, decoding::Decoding};
 /// of each decoding.
 pub(super) struct Entry<D> {
     id: OntologyId,
+    /// The pool's number of this content, in order of first sight.
+    serial: u64,
     /// The header and declarations recorded at admission; `None` for a
     /// content that was only ever pinned or read by its handle.
     summary: Option<(OntologyHeader, Arc<D>)>,
@@ -28,9 +30,10 @@ pub(super) struct Entry<D> {
 
 impl<D> Entry<D> {
     /// A stub with nothing decoded.
-    pub(super) fn stub(id: OntologyId) -> Self {
+    pub(super) fn stub(id: OntologyId, serial: u64) -> Self {
         Self {
             id,
+            serial,
             summary: None,
             pins: Arc::default(),
             decodings: HashMap::new(),
@@ -39,6 +42,10 @@ impl<D> Entry<D> {
 
     pub(super) fn id(&self) -> &OntologyId {
         &self.id
+    }
+
+    pub(super) fn serial(&self) -> u64 {
+        self.serial
     }
 
     /// The header recorded at admission, once summarized.

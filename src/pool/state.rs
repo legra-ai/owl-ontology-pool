@@ -5,12 +5,12 @@ use std::{collections::HashMap, sync::Arc};
 use owl_structural_model::{ApproxBytes, DocumentItem, MemoryBudget, OntologyId};
 
 use super::{
-    ContentKey,
+    ContentKey, ContextIdentity,
     decoding::Decoding,
     entry::Entry,
     eviction::{Candidate, EvictionPlan},
     key::DecodingKey,
-    stats::{ContentReport, PoolStats},
+    stats::{ContentReport, Counters, PoolStats},
 };
 
 /// Whether a read decodes a content for the first time or again.
@@ -25,35 +25,44 @@ pub(super) struct PoolState<C, D> {
     // bounded: one stub per distinct content admitted to this pool; the
     // bodies themselves are bounded by the memory budget.
     entries: HashMap<C, Entry<D>>,
+    // bounded: one entry per distinct set of contents a declaration scope
+    // was built over; each holds one number per content of the set.
+    scopes: HashMap<Box<[u64]>, ContextIdentity>,
     resident: ApproxBytes,
     peak: ApproxBytes,
     clock: u64,
-    loads: u64,
-    reloads: u64,
-    deduplicated: u64,
-    evictions: u64,
+    counters: Counters,
 }
 
 impl<C: ContentKey, D> PoolState<C, D> {
     pub(super) fn new() -> Self {
         Self {
             entries: HashMap::new(),
+            scopes: HashMap::new(),
             resident: ApproxBytes::ZERO,
             peak: ApproxBytes::ZERO,
             clock: 0,
-            loads: 0,
-            reloads: 0,
-            deduplicated: 0,
-            evictions: 0,
+            counters: Counters::default(),
         }
     }
 
     /// The entry for `content`, created as a stub when the pool has never
     /// seen it.
     pub(super) fn entry(&mut self, content: &C, id: &OntologyId) -> &mut Entry<D> {
+        let serial = self.entries.len() as u64;
         self.entries
             .entry(content.clone())
-            .or_insert_with(|| Entry::stub(id.clone()))
+            .or_insert_with(|| Entry::stub(id.clone(), serial))
+    }
+
+    /// The identity of the scope over the stubs numbered `serials`: the
+    /// same for the same set, whatever its order and repetitions, and
+    /// never shared by two different sets.
+    pub(super) fn scope_identity(&mut self, mut serials: Vec<u64>) -> ContextIdentity {
+        serials.sort_unstable();
+        serials.dedup();
+        let next = ContextIdentity::new(self.scopes.len() as u64);
+        *self.scopes.entry(serials.into()).or_insert(next)
     }
 
     pub(super) fn get(&self, content: &C) -> Option<&Entry<D>> {
@@ -76,20 +85,46 @@ impl<C: ContentKey, D> PoolState<C, D> {
 
     /// Record an admission whose content was already known.
     pub(super) fn count_deduplicated(&mut self) {
-        self.deduplicated += 1;
+        self.counters.deduplicated += 1;
     }
 
-    /// Count a read that decodes `key` from its source.
-    pub(super) fn count(&mut self, key: &DecodingKey<C>, id: &OntologyId, kind: LoadKind) {
+    /// A read starts decoding `key` from its source. It is a load when no
+    /// decoding of the key has completed and none is under way, else a
+    /// reload. Counted when it ends: [`complete`](Self::complete),
+    /// [`abandon`](Self::abandon) or [`refuse_begun`](Self::refuse_begun).
+    pub(super) fn begin(&mut self, key: &DecodingKey<C>, id: &OntologyId) -> LoadKind {
         let decoding = self.decoding(key, id);
+        let kind = decoding.next_kind();
+        decoding.begin();
+        kind
+    }
+
+    /// A decoding reached the end of its source.
+    pub(super) fn complete(&mut self, key: &DecodingKey<C>, id: &OntologyId, kind: LoadKind) {
+        self.decoding(key, id).complete(kind);
         match kind {
-            LoadKind::Load => decoding.count_load(),
-            LoadKind::Reload => decoding.count_reload(),
+            LoadKind::Load => self.counters.loads += 1,
+            LoadKind::Reload => self.counters.reloads += 1,
         }
-        match kind {
-            LoadKind::Load => self.loads += 1,
-            LoadKind::Reload => self.reloads += 1,
-        }
+    }
+
+    /// A decoding that had produced items stopped before the end of its
+    /// source: its reader dropped it, or the source failed.
+    pub(super) fn abandon(&mut self, key: &DecodingKey<C>, id: &OntologyId) {
+        self.decoding(key, id).end();
+        self.counters.abandoned += 1;
+    }
+
+    /// A read was refused before it began: the pool is thrashing on it.
+    pub(super) fn refuse(&mut self) {
+        self.counters.refused += 1;
+    }
+
+    /// A read that had begun was refused before decoding: its content
+    /// changed, or the loader failed to open it.
+    pub(super) fn refuse_begun(&mut self, key: &DecodingKey<C>, id: &OntologyId) {
+        self.decoding(key, id).end();
+        self.counters.refused += 1;
     }
 
     /// Count `bytes` more of an in-flight copy as resident, evicting to
@@ -157,17 +192,12 @@ impl<C: ContentKey, D> PoolState<C, D> {
                 .and_then(|entry| entry.decoding_mut(key.context))
                 .map_or(ApproxBytes::ZERO, Decoding::evict);
             self.resident = self.resident - freed;
-            self.evictions += 1;
+            self.counters.evictions += 1;
         }
     }
 
     pub(super) fn stats(&self, budget: MemoryBudget) -> PoolStats {
-        PoolStats::new(
-            budget,
-            self.resident,
-            self.peak,
-            [self.loads, self.reloads, self.deduplicated, self.evictions],
-        )
+        PoolStats::new(budget, self.resident, self.peak, self.counters)
     }
 
     /// One report per content, in content order, summed over its decodings.
@@ -199,5 +229,27 @@ impl<C: ContentKey, D> PoolState<C, D> {
             .collect();
         reports.sort_by(|one, other| one.content().cmp(other.content()));
         reports
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PoolState;
+    use crate::DocumentDigest;
+
+    #[test]
+    fn a_scope_identity_names_one_set_of_stubs_exactly() {
+        let mut state = PoolState::<DocumentDigest, ()>::new();
+        let one = state.scope_identity(vec![2, 0, 1]);
+        assert_eq!(
+            state.scope_identity(vec![0, 1, 2, 2]),
+            one,
+            "order and repeats"
+        );
+        let other = state.scope_identity(vec![0, 1]);
+        assert_ne!(other, one);
+        let empty = state.scope_identity(Vec::new());
+        assert!(empty != one && empty != other);
+        assert_eq!(state.scope_identity(Vec::new()), empty);
     }
 }

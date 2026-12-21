@@ -33,10 +33,7 @@ mod tests {
     #[test]
     fn only_context_sensitive_syntaxes_key_by_context() {
         let content = DocumentDigest::from_bytes([1; 32]);
-        let (one, two) = (
-            ContextIdentity::of(std::iter::empty::<&DocumentDigest>()),
-            ContextIdentity::of([&content]),
-        );
+        let (one, two) = (ContextIdentity::new(0), ContextIdentity::new(1));
         let key = |syntax, context| DecodingKey::new(content, syntax, context);
         for insensitive in [
             DocumentSyntax::Functional,

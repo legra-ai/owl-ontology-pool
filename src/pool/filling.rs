@@ -31,6 +31,8 @@ pub(super) struct Filling<S, C: ContentKey, D> {
     kind: LoadKind,
     started: Instant,
     done: bool,
+    /// Whether the pool has counted how this decoding ended.
+    counted: bool,
 }
 
 impl<S, C: ContentKey, D> Filling<S, C, D> {
@@ -52,6 +54,7 @@ impl<S, C: ContentKey, D> Filling<S, C, D> {
             kind,
             started,
             done: false,
+            counted: false,
         }
     }
 
@@ -82,15 +85,27 @@ impl<S, C: ContentKey, D> Filling<S, C, D> {
         self.reserved = ApproxBytes::ZERO;
     }
 
-    /// Record the load time and install the copy, or remember the decoding
-    /// is too large to keep.
+    /// Stop before the end of the source: give up the copy and count the
+    /// decoding as abandoned.
+    fn stop(&mut self) {
+        self.abandon();
+        if !self.counted {
+            self.counted = true;
+            self.shared.lock().abandon(&self.key, &self.id);
+        }
+    }
+
+    /// Count the completed decoding, record the load time and install the
+    /// copy, or remember the decoding is too large to keep.
     fn finish(&mut self) {
         self.done = true;
+        self.counted = true;
         let took = self.started.elapsed();
         let size = self.sizer.bytes();
         let limit = self.shared.budget().limit();
         let completed = self.flight.take().and_then(|flight| flight.complete());
         let mut state = self.shared.lock();
+        state.complete(&self.key, &self.id, self.kind);
         match completed {
             Some(items) => state.install_reserved(&self.key, &self.id, items, self.reserved),
             None if size > limit => state.decoding(&self.key, &self.id).mark_oversized(size),
@@ -111,7 +126,7 @@ impl<S: Unpin, C: ContentKey, D> Unpin for Filling<S, C, D> {}
 
 impl<S, C: ContentKey, D> Drop for Filling<S, C, D> {
     fn drop(&mut self) {
-        self.abandon();
+        self.stop();
     }
 }
 
@@ -134,7 +149,7 @@ where
             }
             Poll::Ready(Some(Err(error))) => {
                 self.done = true;
-                self.abandon();
+                self.stop();
                 Poll::Ready(Some(Err(RegistryError::Source(error))))
             }
             Poll::Ready(None) => {
