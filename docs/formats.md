@@ -9,6 +9,11 @@ permalink: /formats/
 Each format is a Cargo feature, all enabled by default. Only crates from the
 same family are used: no Java and no Oxigraph.
 
+Every format feature also switches on `local-files`, the feature that holds
+`LocalLoader` and `XmlCatalog`. With `default-features = false` and no
+format named, none of this page is compiled: what remains is the generic
+pool, for a loader of your own ([Reusing the pool](reuse.md)).
+
 | Format | Extensions | Feature | Decoded by |
 | --- | --- | --- | --- |
 | OWL Functional-Style Syntax | `.ofn`, `.fss` (or `.owl` starting with `Prefix(`/`Ontology(`) | `owl-functional` | `owl-functional-codec` |

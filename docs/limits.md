@@ -52,6 +52,13 @@ it, and each is sized by something you should know about:
 - **Bookkeeping.** One stub per distinct content, one small record per
   (content, declaration context) pair that was read, and at most 4,096
   remembered reloads per content.
+- **One list of numbers per distinct declaration scope.** To tell scopes
+  apart exactly, the pool remembers each distinct set of contents a
+  declaration context was built over: eight bytes per ontology of the set.
+  A session that reads every ontology of a closure of *n* ontologies builds
+  up to *n* such sets of up to *n* numbers each. For FIBO (183 ontologies)
+  that is at most about a quarter of a megabyte. It is not evicted and not
+  counted in the budget.
 
 Nothing else grows with an ontology. In particular the body stream holds
 nothing back: an earlier version kept the axioms of an RDF document's
@@ -63,9 +70,16 @@ list had no bound.
 - **No order between ontology annotations and axioms.** They arrive in the
   document's order. Functional-Style and OWL/XML put annotations first; an
   RDF document mixes in the axioms read from the ontology node itself.
-- **`ContextIdentity` is valid within one process.** It is derived from the
-  content identities through their `Hash` implementation. Do not store it
-  or compare it across machines.
+- **`ContextIdentity` is valid within one pool.** It is a number the pool
+  chose for a set of contents. Do not store it, and do not compare it
+  across pools. A pool that is handed a declaration context another pool
+  built refuses it with a typed error (`ForeignDeclarations`).
+- **A scope read through the loader costs two loader calls per ontology.**
+  With `LoaderDeclarations` (stubs that keep no declarations) the pool
+  calls `fingerprint` and `declarations` for each ontology of the scope
+  every time a context is built, which is once per `items` call of a
+  registry. Both are meant to be cheap for a store: a reference, not a
+  read of the graph.
 - **A scope lookup asks each stub in turn.** With storage-backed
   declarations that is one storage lookup per ontology of the imports
   closure for each IRI the decoder asks about.

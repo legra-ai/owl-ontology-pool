@@ -8,7 +8,7 @@ use std::{
 
 use futures_core::Stream;
 use owl_rdf_mapping::{
-    CancellationToken, DocumentItem as MappedItem, HeaderItem, Limits, MappingError,
+    CancellationToken, DocumentItem as MappedItem, HeaderItem, Limits, MappingError, ReadError,
     index::{GraphDocumentReader, IndexedGraph, MemoryQuadIndex},
 };
 use owl_structural_model::{DeclarationContext, DocumentItem, DocumentLocation};
@@ -66,15 +66,14 @@ impl<D: DeclarationContext + 'static> Producer<D> {
         let mut reader = GraphDocumentReader::new(&graph, &self.lookup, &limits, &cancellation);
         let mut node = OntologyNode::default();
         loop {
-            let next = reader.next().await;
-            if let Some(failure) = self.lookup.take_failure() {
-                out.send(Err(LoaderError::decode(&self.location, failure)))
-                    .await;
-                return;
-            }
-            let entry = match next {
+            let entry = match reader.next().await {
                 Ok(Some(entry)) => entry,
                 Ok(None) => break,
+                Err(ReadError::Declarations(failure)) => {
+                    out.send(Err(LoaderError::decode(&self.location, failure)))
+                        .await;
+                    return;
+                }
                 Err(error) => {
                     out.send(Err(LoaderError::decode(&self.location, error)))
                         .await;

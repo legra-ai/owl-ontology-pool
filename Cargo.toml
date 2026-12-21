@@ -12,7 +12,15 @@ categories = ["science", "caching"]
 include = ["/src", "/tests", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE"]
 
 [features]
+# The default set is every file-based piece: `LocalLoader`, `XmlCatalog` and
+# all five syntaxes. A consumer that brings its own loader turns it off
+# (`default-features = false`) and gets the generic pool core alone.
 default = ["rdf-xml", "turtle", "json-ld", "owl-functional", "owl-xml"]
+# Derive `DocumentDigest` from a byte document's fingerprint (BLAKE3).
+byte-digest = ["dep:blake3"]
+# `LocalLoader`, `LocalLoaderBuilder`, `XmlCatalog`, `FileLocation` and
+# `LoaderError`: ontologies read from local files. Implied by every syntax.
+local-files = ["byte-digest", "dep:quick-xml", "dep:thiserror", "tokio/fs", "tokio/io-util"]
 # RDF/XML documents, reversed to axioms by owl-rdf-mapping.
 rdf-xml = ["dep:rdf-xml-codec", "rdf-mapping"]
 # Turtle and N-Triples documents, reversed to axioms by owl-rdf-mapping.
@@ -20,39 +28,34 @@ turtle = ["dep:rdf-turtle-codec", "rdf-mapping"]
 # JSON-LD documents, reversed to axioms by owl-rdf-mapping.
 json-ld = ["dep:rdf-jsonld-codec", "rdf-mapping"]
 # OWL 2 Functional-Style Syntax documents.
-owl-functional = ["dep:owl-functional-codec"]
+owl-functional = ["local-files", "dep:owl-functional-codec"]
 # OWL 2 XML Serialization documents.
-owl-xml = ["dep:owl-xml-codec"]
+owl-xml = ["local-files", "dep:owl-xml-codec"]
 # Shared RDF graph support of the RDF syntaxes; not useful on its own.
-rdf-mapping = ["dep:owl-rdf-mapping", "dep:rdf-structural-model"]
-# Panic on thrashing and fail an assertion when a pin is released by `Drop`,
-# as unit tests of this crate always do. For test builds only.
-test-assertions = []
+rdf-mapping = ["local-files", "dep:owl-rdf-mapping", "dep:rdf-structural-model"]
 
 [dependencies]
-blake3 = "1.8.9"
+blake3 = { version = "1.8.9", optional = true }
 ciborium = "0.2.2"
 futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 iri-rfc3987 = "0.3.22"
 owl-functional-codec = { version = "0.0.10", optional = true }
-owl-rdf-mapping = { version = "0.0.26", optional = true }
-owl-structural-model = "2.3.38"
+owl-rdf-mapping = { version = "0.0.27", optional = true }
+owl-structural-model = "2.3.39"
 owl-xml-codec = { version = "0.0.8", optional = true }
-quick-xml = "0.42"
+quick-xml = { version = "0.42", optional = true }
 rdf-jsonld-codec = { version = "0.0.1", optional = true }
 rdf-structural-model = { version = "0.7.33", optional = true }
 rdf-turtle-codec = { version = "0.0.2", optional = true }
 rdf-xml-codec = { version = "0.0.7", optional = true }
-serde = "1"
-thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "sync"] }
+thiserror = { version = "2", optional = true }
+tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [dev-dependencies]
-# Integration tests run with the test assertions of this crate enabled.
-owl-ontology-pool = { path = ".", features = ["test-assertions"] }
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
 
 [lints.rust]
 missing_docs = "deny"

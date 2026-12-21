@@ -7,7 +7,7 @@ use std::sync::{
 
 use owl_structural_model::{ApproxBytes, DocumentItem};
 
-use super::{flight::Flight, thrash::ThrashMonitor};
+use super::{flight::Flight, state::LoadKind, thrash::ThrashMonitor};
 
 /// The body (ontology annotations and axioms) of one (content, context)
 /// while resident, and the counters
@@ -21,8 +21,12 @@ pub(super) struct Decoding {
     flight: Option<Arc<Flight>>,
     streams: Arc<AtomicUsize>,
     last_used: u64,
+    /// Decodings that reached the end of their source: the first, and
+    /// every later one.
     loads: u32,
     reloads: u32,
+    /// Decodings from the source under way now.
+    under_way: u32,
     monitor: ThrashMonitor,
 }
 
@@ -87,12 +91,32 @@ impl Decoding {
         self.last_used = tick;
     }
 
-    pub(super) fn count_load(&mut self) {
-        self.loads = self.loads.saturating_add(1);
+    /// What a decoding that starts now is: the first load, or a reload.
+    pub(super) fn next_kind(&self) -> LoadKind {
+        if self.loads == 0 && self.reloads == 0 && self.under_way == 0 {
+            LoadKind::Load
+        } else {
+            LoadKind::Reload
+        }
     }
 
-    pub(super) fn count_reload(&mut self) {
-        self.reloads = self.reloads.saturating_add(1);
+    /// A decoding from the source starts.
+    pub(super) fn begin(&mut self) {
+        self.under_way = self.under_way.saturating_add(1);
+    }
+
+    /// A decoding from the source ends without reaching the end.
+    pub(super) fn end(&mut self) {
+        self.under_way = self.under_way.saturating_sub(1);
+    }
+
+    /// A decoding from the source reached the end.
+    pub(super) fn complete(&mut self, kind: LoadKind) {
+        self.end();
+        match kind {
+            LoadKind::Load => self.loads = self.loads.saturating_add(1),
+            LoadKind::Reload => self.reloads = self.reloads.saturating_add(1),
+        }
     }
 
     /// Resident, not being read, and its content unpinned.

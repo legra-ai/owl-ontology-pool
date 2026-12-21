@@ -1,10 +1,12 @@
 //! Deduplication, eviction, reload and digest verification of the pool.
 
+#![cfg(feature = "owl-functional")]
+
 mod common;
 
 use common::{Fixture, drain, import, tiny_budget};
 
-use owl_ontology_pool::{InProcessPool, MemoryBudget};
+use owl_ontology_pool::MemoryBudget;
 use owl_structural_model::{OntologyPin, OntologyPool, OntologyRegistry, RegistryError, Residency};
 
 fn handles(
@@ -25,7 +27,7 @@ async fn two_registries_share_one_copy_per_content() {
         fixture.functional("a.ofn", "a", None, &["b"], &["A1", "A2"]);
         fixture.functional("b.ofn", "b", None, &[], &["B1"]);
     }
-    let pool = InProcessPool::new(MemoryBudget::mebibytes(64));
+    let pool = common::pool(MemoryBudget::mebibytes(64));
     let (first, second) = (first.registry(&pool), second.registry(&pool));
     let one = first.resolve(&import("a")).await.unwrap();
     let two = second.resolve(&import("a")).await.unwrap();
@@ -58,7 +60,7 @@ async fn two_registries_share_one_copy_per_content() {
 /// A budget that holds the largest decoded ontology of `root`'s closure in
 /// `fixture`, measured with a generous pool.
 async fn largest_ontology_budget(fixture: &Fixture, root: &str) -> MemoryBudget {
-    let pool = InProcessPool::new(MemoryBudget::mebibytes(16));
+    let pool = common::pool(MemoryBudget::mebibytes(16));
     let registry = fixture.registry(&pool);
     for handle in handles(&registry.resolve(&import(root)).await.unwrap()) {
         drain(registry.items(&handle).await.unwrap()).await;
@@ -78,7 +80,7 @@ async fn evicted_ontologies_reload_once_in_dependency_order() {
     fixture.functional("a.ofn", "a", None, &["b", "c"], &["A"]);
     fixture.functional("b.ofn", "b", None, &["c"], &["B"]);
     fixture.functional("c.ofn", "c", None, &[], &["C1", "C2"]);
-    let pool = InProcessPool::new(largest_ontology_budget(&fixture, "a").await);
+    let pool = common::pool(largest_ontology_budget(&fixture, "a").await);
     let registry = fixture.registry(&pool);
     let resolution = registry.resolve(&import("a")).await.unwrap();
     let handles = handles(&resolution);
@@ -108,7 +110,7 @@ async fn a_stream_keeps_its_ontology_resident() {
     let fixture = Fixture::new();
     fixture.functional("a.ofn", "a", None, &["b"], &["A"]);
     fixture.functional("b.ofn", "b", None, &[], &["B"]);
-    let pool = InProcessPool::new(largest_ontology_budget(&fixture, "a").await);
+    let pool = common::pool(largest_ontology_budget(&fixture, "a").await);
     let registry = fixture.registry(&pool);
     let handles = handles(&registry.resolve(&import("a")).await.unwrap());
     drain(registry.items(&handles[0]).await.unwrap()).await;
@@ -133,7 +135,7 @@ async fn an_ontology_larger_than_the_budget_is_never_held() {
     let classes: Vec<&str> = classes.iter().map(String::as_str).collect();
     fixture.functional("big.ofn", "big", None, &[], &classes);
     let budget = MemoryBudget::bytes(4096);
-    let pool = InProcessPool::new(budget);
+    let pool = common::pool(budget);
     let registry = fixture.registry(&pool);
     let handle = handles(&registry.resolve(&import("big")).await.unwrap()).remove(0);
     for _ in 0..3 {
@@ -154,7 +156,7 @@ async fn an_ontology_larger_than_the_budget_is_never_held() {
 async fn a_reload_of_changed_bytes_fails_with_content_changed() {
     let fixture = Fixture::new();
     let path = fixture.functional("a.ofn", "a", None, &[], &["A"]);
-    let pool = InProcessPool::new(tiny_budget());
+    let pool = common::pool(tiny_budget());
     let registry = fixture.registry(&pool);
     let handle = handles(&registry.resolve(&import("a")).await.unwrap()).remove(0);
     assert_eq!(drain(registry.items(&handle).await.unwrap()).await.len(), 1);

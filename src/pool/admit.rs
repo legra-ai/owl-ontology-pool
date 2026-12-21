@@ -1,13 +1,12 @@
 //! Admission: record a document's stub once per content and pin it.
 
 use owl_structural_model::{
-    Admission, DeclarationContext, DocumentSource, OntologyHandle, PoolLoader, RegistryError,
-    RegistryResult,
+    Admission, DocumentSource, OntologyHandle, PoolLoader, RegistryError, RegistryResult,
 };
 
-use super::{ContentKey, ContentPool, PoolPin};
+use super::{ContentKey, ContentPool, PoolPin, StubDeclarations};
 
-impl<C: ContentKey, D: DeclarationContext + 'static> ContentPool<C, D> {
+impl<C: ContentKey, D: StubDeclarations> ContentPool<C, D> {
     /// Fingerprint `source` and derive its content identity. Known content
     /// is deduplicated without reading further; new content is summarized
     /// (header and declarations) into a stub. Ontology annotations and

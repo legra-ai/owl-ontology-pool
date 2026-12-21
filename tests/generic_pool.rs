@@ -11,8 +11,10 @@ mod stored_graphs;
 use std::sync::{Arc, atomic::Ordering};
 
 use common::{drain, drain_items};
-use futures_util::future::join_all;
-use owl_ontology_pool::{ContentPool, MemoryBudget, PoolStats, SessionRegistry, TEST_ASSERTIONS};
+use futures_util::{StreamExt, future::join_all};
+use owl_ontology_pool::{
+    ContentPool, FaultResponse, MemoryBudget, PoolSettings, PoolStats, SessionRegistry,
+};
 use owl_structural_model::{
     Axiom, ImportIri, OntologyHandle, OntologyPin, OntologyPool, OntologyRegistry, RegistryError,
     Residency, ThrashCause,
@@ -48,6 +50,11 @@ fn store() -> Arc<Store> {
     store
 }
 
+/// A pool for tests: it panics on thrashing and on forgotten pins.
+fn pool(budget: MemoryBudget) -> GraphPool {
+    GraphPool::from_config(&PoolSettings::for_tests(budget))
+}
+
 fn registry(pool: &GraphPool, store: &Arc<Store>) -> Registry {
     SessionRegistry::builder(pool.clone(), GraphLoader::new(store)).build()
 }
@@ -72,7 +79,7 @@ async fn read(registry: &Registry, handle: &OntologyHandle<GraphAtCommit>) -> Ve
 
 /// A budget that holds the larger graph of the closure, and not both.
 async fn one_graph_budget(store: &Arc<Store>) -> MemoryBudget {
-    let pool = GraphPool::new(MemoryBudget::mebibytes(16));
+    let pool = pool(MemoryBudget::mebibytes(16));
     let registry = registry(&pool, store);
     for handle in closure(&registry).await {
         read(&registry, &handle).await;
@@ -89,7 +96,7 @@ async fn one_graph_budget(store: &Arc<Store>) -> MemoryBudget {
 #[tokio::test]
 async fn content_is_keyed_by_the_composite_identity_and_stored_once() {
     let store = store();
-    let pool = GraphPool::new(MemoryBudget::mebibytes(16));
+    let pool = pool(MemoryBudget::mebibytes(16));
     let first = registry(&pool, &store);
     let [b, a] = closure(&first).await;
     assert_eq!((b.content().commit, a.content().commit), ([1; 36], [1; 36]));
@@ -124,7 +131,7 @@ async fn content_is_keyed_by_the_composite_identity_and_stored_once() {
 #[tokio::test]
 async fn imported_declarations_are_looked_up_in_the_store_and_never_decoded() {
     let store = store();
-    let pool = GraphPool::new(MemoryBudget::mebibytes(16));
+    let pool = pool(MemoryBudget::mebibytes(16));
     let registry = registry(&pool, &store);
     let [b, a] = closure(&registry).await;
     assert_eq!(
@@ -158,7 +165,7 @@ async fn imported_declarations_are_looked_up_in_the_store_and_never_decoded() {
 #[tokio::test]
 async fn a_body_keeps_the_order_of_its_source() {
     let store = store();
-    let pool = GraphPool::new(MemoryBudget::mebibytes(16));
+    let pool = pool(MemoryBudget::mebibytes(16));
     let registry = registry(&pool, &store);
     let [b, _] = closure(&registry).await;
     for _ in 0..2 {
@@ -176,7 +183,7 @@ async fn a_body_keeps_the_order_of_its_source() {
 async fn a_budget_for_one_graph_evicts_to_stubs_and_reloads() {
     let store = store();
     let budget = one_graph_budget(&store).await;
-    let pool = GraphPool::new(budget);
+    let pool = pool(budget);
     let registry = registry(&pool, &store);
     let [b, a] = closure(&registry).await;
     read(&registry, &b).await;
@@ -197,7 +204,7 @@ async fn a_budget_for_one_graph_evicts_to_stubs_and_reloads() {
 #[tokio::test]
 async fn a_pin_keeps_a_graph_resident_past_the_budget() {
     let store = store();
-    let pool = GraphPool::new(one_graph_budget(&store).await);
+    let pool = pool(one_graph_budget(&store).await);
     let registry = registry(&pool, &store);
     let [b, a] = closure(&registry).await;
     let pin = pool.pin(&b);
@@ -212,7 +219,7 @@ async fn a_pin_keeps_a_graph_resident_past_the_budget() {
 #[tokio::test]
 async fn a_graph_at_another_commit_is_refused_before_decoding() {
     let store = store();
-    let pool = GraphPool::new(one_graph_budget(&store).await);
+    let pool = pool(one_graph_budget(&store).await);
     let registry = registry(&pool, &store);
     let [b, a] = closure(&registry).await;
     read(&registry, &b).await;
@@ -232,12 +239,64 @@ async fn a_graph_at_another_commit_is_refused_before_decoding() {
         opens,
         "nothing decoded"
     );
+    let stats = pool.stats();
+    assert_eq!(
+        (stats.loads(), stats.reloads(), stats.refused_loads()),
+        (2, 0, 1),
+        "a refused read is not a load: {stats}"
+    );
+}
+
+#[tokio::test]
+async fn a_first_read_refused_for_changed_content_counts_no_load() {
+    let store = store();
+    let pool = pool(MemoryBudget::mebibytes(16));
+    let registry = registry(&pool, &store);
+    let [b, _] = closure(&registry).await;
+    store.commit("b");
+    let refused = registry.items(&b).await;
+    assert!(
+        matches!(refused, Err(RegistryError::ContentChanged { .. })),
+        "{refused:?}"
+    );
+    let stats = pool.stats();
+    assert_eq!(
+        (stats.loads(), stats.reloads(), stats.refused_loads()),
+        (0, 0, 1),
+        "{stats}"
+    );
+    let report = &pool.contents()[0];
+    assert_eq!((report.loads(), report.reloads()), (0, 0));
+}
+
+#[tokio::test]
+async fn a_read_dropped_part_way_is_abandoned_and_the_next_complete_one_is_the_load() {
+    let store = store();
+    let pool = pool(MemoryBudget::mebibytes(16));
+    let registry = registry(&pool, &store);
+    let [b, _] = closure(&registry).await;
+    let mut partial = registry.items(&b).await.expect("readable");
+    assert!(partial.next().await.is_some());
+    drop(partial);
+    let stats = pool.stats();
+    assert_eq!(
+        (stats.loads(), stats.abandoned_loads()),
+        (0, 1),
+        "nothing completed yet: {stats}"
+    );
+    assert_eq!(read(&registry, &b).await.len(), 40);
+    let stats = pool.stats();
+    assert_eq!(
+        (stats.loads(), stats.reloads(), stats.abandoned_loads()),
+        (1, 0, 1),
+        "{stats}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_first_readers_share_one_load() {
     let store = store();
-    let pool = GraphPool::new(MemoryBudget::mebibytes(16));
+    let pool = pool(MemoryBudget::mebibytes(16));
     let registry = registry(&pool, &store);
     let [b, _] = closure(&registry).await;
     let mut streams = Vec::new();
@@ -259,9 +318,9 @@ async fn concurrent_first_readers_share_one_load() {
 #[tokio::test]
 async fn a_scope_with_a_graph_the_pool_never_admitted_is_refused() {
     let store = store();
-    let admitted = GraphPool::new(MemoryBudget::mebibytes(16));
+    let admitted = pool(MemoryBudget::mebibytes(16));
     let [b, _] = closure(&registry(&admitted, &store)).await;
-    let other = GraphPool::new(MemoryBudget::mebibytes(16));
+    let other = pool(MemoryBudget::mebibytes(16));
     let loader = GraphLoader::new(&store);
     let failure = other
         .declarations(&loader, std::slice::from_ref(&b))
@@ -273,14 +332,17 @@ async fn a_scope_with_a_graph_the_pool_never_admitted_is_refused() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn alternating_reloads_thrash_and_the_error_names_the_budget() {
+type Thrashed = Option<RegistryError<stored_graphs::MissingGraph, GraphAtCommit>>;
+
+async fn alternate_until_refused(
+    budget: MemoryBudget,
+    response: FaultResponse,
+) -> Result<Thrashed, tokio::task::JoinError> {
     let store = store();
-    let budget = MemoryBudget::bytes(1);
-    let pool = GraphPool::new(budget);
+    let pool = GraphPool::from_config(&PoolSettings::new(budget).with_fault_response(response));
     let registry = Arc::new(registry(&pool, &store));
     let handles = closure(&registry).await;
-    let run = tokio::spawn(async move {
+    tokio::spawn(async move {
         for round in 0..1_000_000_usize {
             match registry.items(&handles[round % 2]).await {
                 Ok(stream) => drop(drain(stream).await),
@@ -289,23 +351,31 @@ async fn alternating_reloads_thrash_and_the_error_names_the_budget() {
         }
         None
     })
-    .await;
-    if TEST_ASSERTIONS {
-        let panic = run.expect_err("test builds panic on thrash").into_panic();
-        let message = panic.downcast_ref::<String>().cloned().unwrap_or_default();
-        for part in [
-            "thrashing on http://example.org/",
-            "reloads in",
-            "budget 0.0 MiB",
-            "larger than the budget",
-        ] {
-            assert!(message.contains(part), "{part:?} missing in {message}");
-        }
-    } else {
-        let Some(RegistryError::Thrashing { report, .. }) = run.expect("no panic") else {
-            panic!("expected thrashing");
-        };
-        assert_eq!(report.budget(), budget);
-        assert_eq!(report.cause(), ThrashCause::OntologyExceedsBudget);
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn alternating_reloads_thrash_and_the_error_names_the_budget() {
+    let budget = MemoryBudget::bytes(1);
+    let run = alternate_until_refused(budget, FaultResponse::Report).await;
+    let Some(RegistryError::Thrashing { report, .. }) = run.expect("no panic") else {
+        panic!("expected thrashing");
+    };
+    assert_eq!(report.budget(), budget);
+    assert_eq!(report.cause(), ThrashCause::OntologyExceedsBudget);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_built_to_panic_panics_on_thrash() {
+    let run = alternate_until_refused(MemoryBudget::bytes(1), FaultResponse::Panic).await;
+    let panic = run.expect_err("built to panic").into_panic();
+    let message = panic.downcast_ref::<String>().cloned().unwrap_or_default();
+    for part in [
+        "thrashing on http://example.org/",
+        "reloads in",
+        "budget 0.0 MiB",
+        "larger than the budget",
+    ] {
+        assert!(message.contains(part), "{part:?} missing in {message}");
     }
 }

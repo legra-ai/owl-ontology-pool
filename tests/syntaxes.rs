@@ -1,15 +1,22 @@
 //! Every enabled codec yields the same header and axioms for one ontology.
 
+#![cfg(feature = "local-files")]
+#![allow(
+    dead_code,
+    unused_imports,
+    reason = "each selection of syntax features uses a subset"
+)]
+
 mod common;
 
 use common::{EX, Fixture, drain, import, iri};
-use owl_ontology_pool::{InProcessPool, MemoryBudget};
+use owl_ontology_pool::MemoryBudget;
 use owl_structural_model::{Axiom, OntologyRegistry};
 
 /// Resolve `root` (which imports `b`) and return its axioms.
 async fn root_axioms(fixture: &Fixture, root: &str) -> Vec<Axiom> {
     fixture.functional("b.ofn", "b", None, &[], &[]);
-    let registry = fixture.registry(&InProcessPool::new(MemoryBudget::mebibytes(16)));
+    let registry = fixture.registry(&common::pool(MemoryBudget::mebibytes(16)));
     let resolution = registry.resolve(&import(root)).await.unwrap();
     let root = resolution
         .graph()
@@ -106,8 +113,7 @@ async fn a_turtle_document_with_two_headers_is_refused() {
                  <{EX}x#A> a owl:Class .\n"
             ),
         );
-        let pool =
-            owl_ontology_pool::InProcessPool::new(owl_ontology_pool::MemoryBudget::mebibytes(16));
+        let pool = common::pool(owl_ontology_pool::MemoryBudget::mebibytes(16));
         let failure = fixture
             .registry(&pool)
             .resolve(&import("x"))

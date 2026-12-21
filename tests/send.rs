@@ -1,5 +1,7 @@
 //! Every registry and pool future is `Send`, so it can run on any executor.
 
+#![cfg(feature = "local-files")]
+
 use futures_util::FutureExt;
 use owl_ontology_pool::{
     DocumentDigest, InProcessPool, LocalLoader, MemoryBudget, PoolPin, SessionRegistry,

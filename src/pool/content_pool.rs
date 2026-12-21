@@ -10,7 +10,10 @@ use std::{
 
 use owl_structural_model::{DeclarationFacts, MemoryBudget};
 
-use super::{ContentKey, ContentReport, PoolStats, state::PoolState};
+use super::{
+    ContentKey, ContentReport, FaultResponse, PoolConfig, PoolStats, declarations::PoolMark,
+    state::PoolState,
+};
 use crate::DocumentDigest;
 
 /// An [`OntologyPool`](owl_structural_model::OntologyPool) that holds
@@ -18,12 +21,19 @@ use crate::DocumentDigest;
 /// identity `C`, within a [`MemoryBudget`].
 ///
 /// `C` is any [`ContentKey`]; `D` is what a stub keeps of one document's
-/// declarations, any
-/// [`DeclarationContext`](owl_structural_model::DeclarationContext). The
-/// pool works with every loader whose fingerprint converts to `C`
+/// declarations, a [`StubDeclarations`](super::StubDeclarations): any
+/// [`DeclarationContext`](owl_structural_model::DeclarationContext), or
+/// [`LoaderDeclarations`](super::LoaderDeclarations) when the stubs keep
+/// none and the loader is asked. The pool works with every loader whose
+/// fingerprint converts to `C`
 /// ([`FromFingerprint`](owl_structural_model::FromFingerprint)) and whose
 /// declarations convert to `D`. [`InProcessPool`] is the instantiation for
 /// documents identified by a digest of their bytes.
+///
+/// Build one with [`new`](Self::new), or with
+/// [`from_config`](Self::from_config) from an application's own
+/// configuration type. Both are inherent functions of the generic type, so
+/// they are callable through a type alias (`MyPool::from_config(&config)`).
 ///
 /// Cloning is cheap and yields the same pool: pass a clone to every registry
 /// that should share memory. There is no global pool.
@@ -45,6 +55,8 @@ pub type InProcessPool = ContentPool<DocumentDigest, DeclarationFacts>;
 pub(super) struct Shared<C, D> {
     state: Mutex<PoolState<C, D>>,
     budget: MemoryBudget,
+    fault_response: FaultResponse,
+    mark: Arc<PoolMark>,
     released_pins: AtomicU64,
     dropped_pins: AtomicU64,
 }
@@ -59,13 +71,23 @@ impl<C, D> Clone for ContentPool<C, D> {
 
 impl<C: ContentKey, D> ContentPool<C, D> {
     /// An empty pool that aims to keep at most `budget` of ontology
-    /// annotations and axioms resident.
+    /// annotations and axioms resident, and reports faults
+    /// ([`FaultResponse::Report`]).
     #[must_use]
     pub fn new(budget: MemoryBudget) -> Self {
+        Self::from_config(&budget)
+    }
+
+    /// An empty pool with the settings `config` gives: an application's
+    /// own configuration type, or [`PoolSettings`](super::PoolSettings).
+    #[must_use]
+    pub fn from_config(config: &(impl PoolConfig + ?Sized)) -> Self {
         Self {
             shared: Arc::new(Shared {
                 state: Mutex::new(PoolState::new()),
-                budget,
+                budget: config.memory_budget(),
+                fault_response: config.fault_response(),
+                mark: Arc::default(),
                 released_pins: AtomicU64::new(0),
                 dropped_pins: AtomicU64::new(0),
             }),
@@ -76,6 +98,12 @@ impl<C: ContentKey, D> ContentPool<C, D> {
     #[must_use]
     pub fn budget(&self) -> MemoryBudget {
         self.shared.budget
+    }
+
+    /// What this pool does at a fault, as given at construction.
+    #[must_use]
+    pub fn fault_response(&self) -> FaultResponse {
+        self.shared.fault_response
     }
 
     /// Counters and memory now.
@@ -120,14 +148,22 @@ impl<C, D> fmt::Debug for Shared<C, D> {
 impl<C, D> Shared<C, D> {
     /// The bookkeeping. The lock is never held across an await.
     pub(super) fn lock(&self) -> MutexGuard<'_, PoolState<C, D>> {
-        // A panic while holding the lock (a test-build thrash assertion)
-        // leaves the bookkeeping consistent: every mutation completes
-        // before any assertion.
+        // A panic while holding the lock (a thrash under
+        // `FaultResponse::Panic`) leaves the bookkeeping consistent: every
+        // mutation completes before any panic.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(super) fn budget(&self) -> MemoryBudget {
         self.budget
+    }
+
+    pub(super) fn fault_response(&self) -> FaultResponse {
+        self.fault_response
+    }
+
+    pub(super) fn mark(&self) -> &Arc<PoolMark> {
+        &self.mark
     }
 
     pub(super) fn count_release(&self) {

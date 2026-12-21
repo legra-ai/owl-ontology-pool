@@ -1,6 +1,8 @@
 //! Concurrent first reads share one load; in-flight copies count against
 //! the budget.
 
+#![cfg(feature = "owl-functional")]
+
 mod common;
 
 use common::{Fixture, drain, import};
@@ -45,7 +47,7 @@ async fn read_concurrently(fixture: &Fixture, pool: &InProcessPool, classes: usi
 async fn concurrent_first_readers_decode_once() {
     let fixture = fixture_with(200);
     let budget = MemoryBudget::mebibytes(16);
-    let pool = InProcessPool::new(budget);
+    let pool = common::pool(budget);
     read_concurrently(&fixture, &pool, 200).await;
     let stats = pool.stats();
     assert_eq!((stats.loads(), stats.reloads()), (1, 0), "{stats}");
@@ -62,7 +64,7 @@ async fn concurrent_first_readers_decode_once() {
 async fn in_flight_copies_never_exceed_the_budget() {
     let fixture = fixture_with(400);
     let budget = MemoryBudget::bytes(8192);
-    let pool = InProcessPool::new(budget);
+    let pool = common::pool(budget);
     read_concurrently(&fixture, &pool, 400).await;
     let stats = pool.stats();
     assert!(stats.peak() <= budget.limit(), "{stats}");

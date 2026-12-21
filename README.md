@@ -92,7 +92,46 @@ println!("{}", pool.stats());
 | `json-ld` | yes | JSON-LD (`.jsonld`), via `rdf-jsonld-codec` and `owl-rdf-mapping` |
 | `owl-functional` | yes | OWL Functional-Style Syntax (`.ofn`), via `owl-functional-codec` |
 | `owl-xml` | yes | OWL/XML (`.owx`), via `owl-xml-codec` |
-| `test-assertions` | no | Panics on thrashing and on pins released only by `Drop`, for test builds |
+| `local-files` | yes, through every format | `LocalLoader`, `XmlCatalog`, `FileLocation`, `LoaderError`: ontologies read from local files |
+| `byte-digest` | yes, through `local-files` | Derives `DocumentDigest` from a byte document's fingerprint (BLAKE3) |
+
+A plain dependency line gives you everything above:
+
+```toml
+owl-ontology-pool = "0.0"
+```
+
+### Only the pool, for your own storage
+
+If you bring your own loader (a database, a graph store) you need none of
+the file formats. Turn the defaults off:
+
+```toml
+owl-ontology-pool = { version = "0.0", default-features = false }
+```
+
+That leaves the generic core: `ContentPool`, `SessionRegistry`, pins,
+streams, statistics and the thrash rule. It reads no file, and it does not
+depend on `blake3`, `quick-xml` or Tokio's file system support (only on
+Tokio's `sync` primitives). CI checks this on every change
+(`scripts/test_core_dependencies.py`). See
+[Reusing the pool for your own storage](docs/reuse.md).
+
+### Failing tests hard
+
+Thrashing is always a typed, fatal error. A test harness can ask for more:
+a pool built with `PoolSettings::for_tests(budget)` panics at a thrash and
+at a pin that was dropped without being released, so no test passes with
+either. This is a value given when the pool is built, not a Cargo feature,
+so a test build of one crate can never switch it on in another crate's
+production build.
+
+```rust
+use owl_ontology_pool::{FaultResponse, InProcessPool, MemoryBudget, PoolSettings};
+
+let pool = InProcessPool::from_config(&PoolSettings::for_tests(MemoryBudget::mebibytes(4)));
+assert_eq!(pool.fault_response(), FaultResponse::Panic);
+```
 
 ## Related projects
 

@@ -25,8 +25,9 @@ formatting do not.
 An RDF document (RDF/XML, Turtle, N-Triples, JSON-LD) decodes differently
 depending on the declarations of its imports, so its decoded copy is kept
 under its digest *and* the identity of that declaration context
-(`ContextIdentity`, a digest over the content identities of the imports
-closure, valid within one process). Two
+(`ContextIdentity`: the pool numbers each distinct set of imported contents
+it is asked about, so two different sets never share a copy. The number
+means something only to the pool that issued it). Two
 registries that chose different versions of an import each get their own
 copy, and neither evicts the other's. Functional-Style and OWL/XML documents
 decode the same under any context and keep one copy per digest.
@@ -115,9 +116,10 @@ kept in a database does not have to hold it: see
 `pool.pin(&handle)` keeps an ontology resident. Release it with `release()`
 (or `unpin()`), which also lets the pool evict down to its budget. If a pin
 is dropped without being released, the pool only decrements a counter and
-counts a *dropped pin* (`PoolStats::dropped_pins`). In test builds (this
-crate's unit tests, or the `test-assertions` feature) a dropped pin fails an
-assertion, because a forgotten pin is a bug.
+counts a *dropped pin* (`PoolStats::dropped_pins`). A pool built for tests
+(`PoolSettings::for_tests`, which sets `FaultResponse::Panic`) panics there
+instead, because a forgotten pin is a bug and a test should not pass with
+one.
 
 The registry releases its own pins right after reading each document's
 header, so anything it resolved may be evicted.
@@ -156,8 +158,33 @@ https://example.org/upper: 6 reloads in 1s (load time 40ms); budget 4.0 MiB,
 3.0 MiB resident; the ontology (12.0 MiB) is larger than the budget, so it is
 decoded on every read: raise the budget or read it once"*.
 
-Test builds panic at the detection point instead, with the same message, so
-a test cannot hide a thrash.
+Thrashing is this typed, fatal error in every build. A pool built for tests
+(`PoolSettings::for_tests`) also panics at the detection point, with the
+same message, so a test cannot hide a thrash by handling the error. The
+choice is a value given when the pool is built. It is not a Cargo feature:
+a feature switched on by one crate's tests would, through Cargo's feature
+unification, also be on in every other crate of the same build.
+
+## What the counters mean
+
+`pool.stats()` answers "how often did the pool go to the source, and what
+came of it?". Every read that goes to the source ends in exactly one of
+four counters:
+
+| Counter | The read... |
+| --- | --- |
+| `loads()` | decoded a body to its end, for the first time |
+| `reloads()` | decoded a body to its end again: it had been evicted, or is too large to keep |
+| `refused_loads()` | was refused before anything was decoded: the content had changed (`ContentChanged`), the loader could not fingerprint or open it, or the pool was thrashing on it |
+| `abandoned_loads()` | began decoding and stopped early: the reader dropped the stream, or the source failed part-way |
+
+A read served from the copy in memory touches none of them, and a read
+still in progress is not counted yet. So `loads()` never counts a document
+the pool refused: before this was fixed, a read refused with
+`ContentChanged` still showed as one load. `deduplicated()` counts
+admissions of content the pool already knew, and `evictions()` the bodies
+dropped to stubs. `pool.contents()` gives `loads()` and `reloads()` per
+content, with the same meaning.
 
 ## Measured on FIBO
 

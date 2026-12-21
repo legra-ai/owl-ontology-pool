@@ -27,7 +27,13 @@ async fn fibo_closure_loads_through_the_registry_under_budget() {
         "FIBO ontologies carry annotations of their own"
     );
     // Dependency order reads each ontology at most once more; thrash would
-    // already have panicked (test-assertions).
+    // already have panicked (`PoolSettings::for_tests`).
+    let stats = run.after_scan;
+    assert_eq!(
+        (stats.refused_loads(), stats.abandoned_loads()),
+        (0, 0),
+        "every read reached its end: {stats}"
+    );
     let rereads: Vec<_> = run.contents.iter().filter(|c| c.reloads() > 1).collect();
     assert!(rereads.is_empty(), "reloaded more than once: {rereads:?}");
     assert!(

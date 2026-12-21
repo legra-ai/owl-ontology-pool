@@ -369,7 +369,6 @@ dependencies = [
  "futures-util",
  "iri-rfc3987",
  "owl-functional-codec",
- "owl-ontology-pool",
  "owl-rdf-mapping",
  "owl-structural-model",
  "owl-xml-codec",
@@ -378,7 +377,6 @@ dependencies = [
  "rdf-structural-model",
  "rdf-turtle-codec",
  "rdf-xml-codec",
- "serde",
  "tempfile",
  "thiserror",
  "tokio",
@@ -386,9 +384,9 @@ dependencies = [
 
 [[package]]
 name = "owl-rdf-mapping"
-version = "0.0.26"
+version = "0.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a706734c7cbe92d171fdbb7f90fa48c51c773d84b3b828129ff3f1eafb42695"
+checksum = "cab4bbc152bba3a40d35e4c41a10a500b17854c8b4246e9c6025b59086fe11c2"
 dependencies = [
  "async-fs-io",
  "blake3",
@@ -410,9 +408,9 @@ dependencies = [
 
 [[package]]
 name = "owl-structural-model"
-version = "2.3.38"
+version = "2.3.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2ddf65c2d0f84319351c5b0c2d314a9c746ee5d44780df3406311a919939d92"
+checksum = "fb72c8607b8eff1ebab483baedced692d603e97bfa265ed53cf5cca6efa8a0ea"
 dependencies = [
  "futures-core",
  "iri-rfc3987",

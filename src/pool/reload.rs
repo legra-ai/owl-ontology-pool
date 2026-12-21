@@ -3,12 +3,13 @@
 use std::{sync::Arc, time::Instant};
 
 use owl_structural_model::{
-    ApproxBytes, DeclarationContext, OntologyHandle, PoolLoader, RegistryError, RegistryResult,
+    ApproxBytes, OntologyHandle, PoolLoader, RegistryError, RegistryResult,
 };
 
 use super::{
-    ContentKey, ContentPool, PoolItems, ScopeDeclarations, filling::Filling, flight::Flight,
-    following::Following, key::DecodingKey, state::LoadKind, thrash::MemoryAtDetection,
+    ContentKey, ContentPool, ForeignDeclarations, PoolItems, ScopeDeclarations, StubDeclarations,
+    filling::Filling, flight::Flight, following::Following, key::DecodingKey, state::LoadKind,
+    thrash::MemoryAtDetection,
 };
 
 /// How a read joins the decoding under its key.
@@ -21,7 +22,7 @@ enum Join<'p, E, C> {
     Lead(LoadKind, Option<Arc<Flight>>),
 }
 
-impl<C: ContentKey, D: DeclarationContext + 'static> ContentPool<C, D> {
+impl<C: ContentKey, D: StubDeclarations> ContentPool<C, D> {
     /// Stream the body behind `handle` (its ontology annotations and its
     /// axioms) decoded under `declarations`: the resident copy under that
     /// key, the copy a concurrent reader is loading, or a fresh decoding
@@ -33,6 +34,9 @@ impl<C: ContentKey, D: DeclarationContext + 'static> ContentPool<C, D> {
         handle: &'p OntologyHandle<C>,
         declarations: ScopeDeclarations<D>,
     ) -> RegistryResult<PoolItems<'p, L::Error, C>, L::Error, C> {
+        if !declarations.is_of(self.shared().mark()) {
+            return Err(RegistryError::pool(ForeignDeclarations));
+        }
         let key = DecodingKey::new(
             handle.content().clone(),
             handle.source().syntax(),
@@ -51,12 +55,11 @@ impl<C: ContentKey, D: DeclarationContext + 'static> ContentPool<C, D> {
         let items = match opened {
             Ok(items) => items,
             Err(error) => {
+                let mut state = self.shared().lock();
+                state.refuse_begun(&key, handle.id());
                 if let Some(flight) = flight {
                     flight.abandon();
-                    self.shared()
-                        .lock()
-                        .decoding(&key, handle.id())
-                        .set_flight(None);
+                    state.decoding(&key, handle.id()).set_flight(None);
                 }
                 return Err(error);
             }
@@ -85,7 +88,7 @@ impl<C: ContentKey, D: DeclarationContext + 'static> ContentPool<C, D> {
 
     /// Fail with [`RegistryError::ContentChanged`] before decoding if the
     /// source's content is no longer the stub's.
-    async fn verify<L: PoolLoader<Self>>(
+    pub(super) async fn verify<L: PoolLoader<Self>>(
         loader: &L,
         handle: &OntologyHandle<C>,
     ) -> RegistryResult<(), L::Error, C> {
@@ -107,10 +110,11 @@ impl<C: ContentKey, D: DeclarationContext + 'static> ContentPool<C, D> {
 }
 
 impl<C: ContentKey, D> ContentPool<C, D> {
-    /// Decide, under one lock, how this read joins `key`. A leader counts
-    /// the decoding: the first of a key is a load, every later one
-    /// (resident-to-be or streamed through) a reload watched for thrashing,
-    /// judged against the last measured load time.
+    /// Decide, under one lock, how this read joins `key`. A leader starts
+    /// a decoding: a load when none of the key has completed or is under
+    /// way, else a reload watched for thrashing, judged against the last
+    /// measured load time. The decoding is counted when it ends; a read
+    /// refused for thrashing is counted as refused here.
     fn join<E>(
         &self,
         handle: &OntologyHandle<C>,
@@ -127,37 +131,30 @@ impl<C: ContentKey, D> ContentPool<C, D> {
         if let Some(flight) = decoding.flight() {
             return Ok(Join::Follow(Arc::clone(flight)));
         }
-        let flight = (!decoding.is_oversized()).then(|| Arc::new(Flight::default()));
-        decoding.set_flight(flight.clone());
+        let kind = decoding.next_kind();
         let size = decoding.measured_size();
-        let (kind, thrash) = if decoding.loads() == 0 {
-            (LoadKind::Load, None)
-        } else {
-            let monitor = decoding.monitor_mut();
-            let took = monitor.load_time();
-            (
-                LoadKind::Reload,
-                monitor.record_reload(Instant::now(), took),
-            )
+        let thrash = match kind {
+            LoadKind::Load => None,
+            LoadKind::Reload => {
+                let monitor = decoding.monitor_mut();
+                let took = monitor.load_time();
+                monitor.record_reload(Instant::now(), took)
+            }
         };
-        state.count(key, handle.id(), kind);
         if let Some(thrash) = thrash {
-            state.decoding(key, handle.id()).set_flight(None);
+            state.refuse();
             let memory = MemoryAtDetection {
                 budget,
                 size,
                 resident: state.resident(),
             };
             drop(state);
-            return Err(thrash.raise(handle.id(), key.content.clone(), memory));
+            let response = self.shared().fault_response();
+            return Err(thrash.raise(handle.id(), key.content.clone(), memory, response));
         }
+        let flight = (!decoding.is_oversized()).then(|| Arc::new(Flight::default()));
+        decoding.set_flight(flight.clone());
+        state.begin(key, handle.id());
         Ok(Join::Lead(kind, flight))
-    }
-
-    /// Count a follower's fall-back decoding as a reload.
-    pub(super) fn count_fallback(&self, handle: &OntologyHandle<C>, key: &DecodingKey<C>) {
-        self.shared()
-            .lock()
-            .count(key, handle.id(), LoadKind::Reload);
     }
 }

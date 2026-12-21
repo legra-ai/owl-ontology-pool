@@ -100,6 +100,10 @@ for content in pool.contents() {
 }
 ```
 
+A *load* is a body decoded to its end for the first time, a *reload* one
+decoded to its end again. Reads the pool refused, or that stopped early,
+are counted apart: see [what the counters mean](memory.md#what-the-counters-mean).
+
 ## Errors you should expect
 
 | Error | Meaning | What to do |
