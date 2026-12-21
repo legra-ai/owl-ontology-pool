@@ -49,3 +49,12 @@ loads its imports. By default
 (`MappingRefusals::Fail`) the first refusal ends the document with
 `LoaderError::Refused`. With `MappingRefusals::Skip(tally)` refusals are
 counted by kind in the `RefusalTally` and skipped.
+
+Two things are never skipped, because they are about the document as a
+whole and not about one statement. An RDF document must type exactly one
+node `owl:Ontology` as its header ([OWL 2 Mapping to RDF Graphs
+§3.1.2](https://www.w3.org/TR/owl2-mapping-to-rdf/#Parsing_of_the_Ontology_Header_and_Declarations)):
+a document with no header, or with two headers side by side, is refused
+with `LoaderError::Header` when it is admitted. A second header the
+admission did not reach ends the read of the body with
+`LoaderError::Decode`.

@@ -56,7 +56,11 @@ declaring only that ontology IRI. The report lists how many were stubbed.
   the closure: in the stubbed OMG Commons, LCC and MVF imports, or in
   vocabularies used without declarations. The harness counts those refusals
   by kind (`MappingRefusals::Skip`) instead of failing. Reloads decode again,
-  so refusals are counted once per decode.
+  so refusals are counted once per decode. With `owl-rdf-mapping` 0.0.26 the
+  default run counts 36,648 refusals beside 70,315 axioms and 315 ontology
+  annotations. It was 36,697 with 0.0.23: since 0.0.24 the mapper translates
+  a complete blank restriction that no axiom uses instead of reporting its
+  triples as left over (339 left-over triples became 290).
 - `FBC/FunctionalEntities/MarketsIndividuals/` alone decodes to about
   24 MiB, more than the default budget. It is never resident: each read
   streams it from the file.

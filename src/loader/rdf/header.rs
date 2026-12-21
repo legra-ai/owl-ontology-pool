@@ -45,6 +45,15 @@ impl MappedHeader {
             };
             let root = entry.entry().root().subject();
             if id.as_ref().is_some_and(|(_, node)| node != root) {
+                // A second header right after the first: the mapper would
+                // refuse the document at the end of its body (Mapping
+                // §3.1.2 allows exactly one header); refuse it here.
+                if matches!(entry.entry().outcome(), Ok(DocumentItem::Ontology(_))) {
+                    return Err(LoaderError::header(
+                        location,
+                        "the document must type one node owl:Ontology, not several",
+                    ));
+                }
                 break;
             }
             match entry.entry().outcome() {
