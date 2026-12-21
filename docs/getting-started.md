@@ -69,7 +69,8 @@ for component in resolution.graph().components_in_dependency_order() {
         let mut items = registry.items(ontology).await?;
         while let Some(item) = items.next().await {
             match item? {
-                // the ontology's own annotations come first
+                // annotations of the ontology itself; they may arrive
+                // between axioms
                 DocumentItem::OntologyAnnotation(annotation) => { /* use it */ }
                 DocumentItem::Axiom(axiom) => { /* use it */ }
             }
@@ -81,11 +82,14 @@ for component in resolution.graph().components_in_dependency_order() {
 A component holds one ontology, or several that import one another in a
 cycle. Components come imported-first; the ontology you asked for is last.
 
-Each ontology's stream starts with the annotations of the ontology itself
-(its label, licence, change notes; an annotation may carry annotations of
-its own), followed by its axioms. If you only want the annotations, stop
-pulling at the first axiom: nothing after it is decoded. If you only want
-axioms, `DocumentItem::into_axiom` skips the rest.
+Each ontology's stream holds the annotations of the ontology itself (its
+label, licence, change notes; an annotation may carry annotations of its
+own) and its axioms. Do not rely on their order: Functional-Style and
+OWL/XML documents put the annotations first, but in an RDF document an axiom
+about the ontology's own IRI arrives between them. If you only want the
+annotations, keep the items for which `DocumentItem::as_ontology_annotation`
+answers and read to the end. If you only want axioms,
+`DocumentItem::into_axiom` skips the rest.
 
 ## 5. Look at what the pool did
 
@@ -104,5 +108,6 @@ for content in pool.contents() {
 | `ImportNotFound` | No catalog entry, file or directory document for an import | Add a catalog entry or directory |
 | `Source(AmbiguousImport)` | Several documents in your directories declare the imported IRI | Add a `VersionPin`, or a catalog entry |
 | `ContentChanged` | A file changed after it was first loaded | Resolve again with a new registry |
-| `Thrashing` | The program reloads the same ontology over and over | Read in dependency order; raise the budget. Never retry |
+| `Thrashing` | The program reloads the same ontology over and over | The error's report says which: `OntologyExceedsBudget` means the budget is smaller than that one ontology (raise it, or read the ontology once); `EvictedBetweenReads` means the ontology fits but the reading order keeps pushing it out (read in dependency order, or pin it). Never retry |
+| `NotAdmitted` | A handle was given to a pool that never admitted it | Use the handles of this pool's own resolutions |
 | `Source(..)` | The file could not be read or parsed | See the wrapped `LoaderError` |

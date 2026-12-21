@@ -2,17 +2,16 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use owl_structural_model::{DocumentItem, OntologyId};
+use owl_structural_model::{ApproxBytes, DocumentItem, MemoryBudget, OntologyId};
 
 use super::{
-    ApproxBytes, MemoryBudget,
+    ContentKey,
     decoding::Decoding,
     entry::Entry,
     eviction::{Candidate, EvictionPlan},
     key::DecodingKey,
     stats::{ContentReport, PoolStats},
 };
-use crate::DocumentDigest;
 
 /// Whether a read decodes a content for the first time or again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,11 +21,10 @@ pub(super) enum LoadKind {
 }
 
 /// Every stub and resident decoding of one pool.
-#[derive(Debug, Default)]
-pub(super) struct PoolState {
+pub(super) struct PoolState<C, D> {
     // bounded: one stub per distinct content admitted to this pool; the
     // bodies themselves are bounded by the memory budget.
-    entries: HashMap<DocumentDigest, Entry>,
+    entries: HashMap<C, Entry<D>>,
     resident: ApproxBytes,
     peak: ApproxBytes,
     clock: u64,
@@ -36,24 +34,42 @@ pub(super) struct PoolState {
     evictions: u64,
 }
 
-impl PoolState {
+impl<C: ContentKey, D> PoolState<C, D> {
+    pub(super) fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            resident: ApproxBytes::ZERO,
+            peak: ApproxBytes::ZERO,
+            clock: 0,
+            loads: 0,
+            reloads: 0,
+            deduplicated: 0,
+            evictions: 0,
+        }
+    }
+
     /// The entry for `content`, created as a stub when the pool has never
     /// seen it.
-    pub(super) fn entry(&mut self, content: DocumentDigest, id: &OntologyId) -> &mut Entry {
+    pub(super) fn entry(&mut self, content: &C, id: &OntologyId) -> &mut Entry<D> {
         self.entries
-            .entry(content)
+            .entry(content.clone())
             .or_insert_with(|| Entry::stub(id.clone()))
     }
 
-    pub(super) fn get(&self, content: &DocumentDigest) -> Option<&Entry> {
+    pub(super) fn get(&self, content: &C) -> Option<&Entry<D>> {
         self.entries.get(content)
     }
 
+    /// The memory of every resident body now.
+    pub(super) fn resident(&self) -> ApproxBytes {
+        self.resident
+    }
+
     /// The decoding under `key`, marked as used now.
-    pub(super) fn decoding(&mut self, key: DecodingKey, id: &OntologyId) -> &mut Decoding {
+    pub(super) fn decoding(&mut self, key: &DecodingKey<C>, id: &OntologyId) -> &mut Decoding {
         self.clock += 1;
         let tick = self.clock;
-        let decoding = self.entry(key.content, id).decoding(key.context);
+        let decoding = self.entry(&key.content, id).decoding(key.context);
         decoding.touch(tick);
         decoding
     }
@@ -64,7 +80,7 @@ impl PoolState {
     }
 
     /// Count a read that decodes `key` from its source.
-    pub(super) fn count(&mut self, key: DecodingKey, id: &OntologyId, kind: LoadKind) {
+    pub(super) fn count(&mut self, key: &DecodingKey<C>, id: &OntologyId, kind: LoadKind) {
         let decoding = self.decoding(key, id);
         match kind {
             LoadKind::Load => decoding.count_load(),
@@ -97,7 +113,7 @@ impl PoolState {
     /// reserved while it was filled.
     pub(super) fn install_reserved(
         &mut self,
-        key: DecodingKey,
+        key: &DecodingKey<C>,
         id: &OntologyId,
         items: Arc<Vec<DocumentItem>>,
         size: ApproxBytes,
@@ -125,7 +141,7 @@ impl PoolState {
                     .filter(move |(_, decoding)| decoding.is_evictable(pinned))
                     .map(|(context, decoding)| Candidate {
                         key: DecodingKey {
-                            content: *content,
+                            content: content.clone(),
                             context,
                         },
                         last_used: decoding.last_used(),
@@ -155,7 +171,7 @@ impl PoolState {
     }
 
     /// One report per content, in content order, summed over its decodings.
-    pub(super) fn contents(&self) -> Vec<ContentReport> {
+    pub(super) fn contents(&self) -> Vec<ContentReport<C>> {
         // bounded: one row per distinct content of this pool.
         let mut reports: Vec<_> = self
             .entries
@@ -173,7 +189,7 @@ impl PoolState {
                 );
                 ContentReport::new(
                     entry.id().clone(),
-                    *content,
+                    content.clone(),
                     size,
                     loads,
                     reloads,
@@ -181,7 +197,7 @@ impl PoolState {
                 )
             })
             .collect();
-        reports.sort_by_key(ContentReport::content);
+        reports.sort_by(|one, other| one.content().cmp(other.content()));
         reports
     }
 }

@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use common::{Fixture, import};
 use owl_ontology_pool::{InProcessPool, LoaderError, LocalLoader, MemoryBudget, SessionRegistry};
 use owl_structural_model::{
-    DeclarationContext, DocumentSource, DocumentSummary, ImportIri, OntologyLoader,
-    OntologyRegistry, OpenedDocument, RegistryError, SourceFingerprint,
+    DeclarationContext, DeclarationFacts, DocumentSource, DocumentSummary, ImportIri,
+    OntologyLoader, OntologyRegistry, OpenedDocument, RegistryError, SourceFingerprint,
 };
 
 /// A local loader that counts summaries and opens.
@@ -20,6 +20,8 @@ struct Counting {
 
 impl OntologyLoader for Counting {
     type Error = LoaderError;
+    type Fingerprint = SourceFingerprint;
+    type Declarations = DeclarationFacts;
     type Items<D: DeclarationContext + 'static> = owl_ontology_pool::DocumentItems;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
@@ -30,7 +32,10 @@ impl OntologyLoader for Counting {
         self.inner.fingerprint(source).await
     }
 
-    async fn summarize(&self, source: &DocumentSource) -> Result<DocumentSummary, LoaderError> {
+    async fn summarize(
+        &self,
+        source: &DocumentSource,
+    ) -> Result<DocumentSummary<DeclarationFacts>, LoaderError> {
         self.summaries.fetch_add(1, Ordering::Relaxed);
         self.inner.summarize(source).await
     }

@@ -2,10 +2,7 @@
 
 use std::fmt;
 
-use owl_structural_model::OntologyId;
-
-use super::{ApproxBytes, MemoryBudget};
-use crate::DocumentDigest;
+use owl_structural_model::{ApproxBytes, MemoryBudget, OntologyId};
 
 /// Counters and memory of one pool at one moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,19 +121,19 @@ impl fmt::Display for PoolStats {
 
 /// What a pool knows about one content.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ContentReport {
+pub struct ContentReport<C> {
     id: OntologyId,
-    content: DocumentDigest,
+    content: C,
     size: ApproxBytes,
     loads: u32,
     reloads: u32,
     resident: bool,
 }
 
-impl ContentReport {
+impl<C> ContentReport<C> {
     pub(super) fn new(
         id: OntologyId,
-        content: DocumentDigest,
+        content: C,
         size: ApproxBytes,
         loads: u32,
         reloads: u32,
@@ -160,8 +157,8 @@ impl ContentReport {
 
     /// The content identity.
     #[must_use]
-    pub fn content(&self) -> DocumentDigest {
-        self.content
+    pub fn content(&self) -> &C {
+        &self.content
     }
 
     /// The approximate size of the ontology annotations and axioms when

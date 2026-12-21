@@ -2,18 +2,22 @@
 
 use std::collections::{HashSet, VecDeque};
 
-use owl_structural_model::{OntologyHandle, OntologyId, RegistryError};
+use owl_structural_model::{
+    OntologyHandle, OntologyId, OntologyPool, RegistryError, RegistryResult,
+};
 
 use super::{SessionRegistry, session::Resolved};
-use crate::DocumentDigest;
 
-impl<L> SessionRegistry<L> {
+/// The handles of a declaration scope of pool `P`.
+type Scope<P> = Vec<OntologyHandle<<P as OntologyPool>::ContentId>>;
+
+impl<L, P: OntologyPool> SessionRegistry<L, P> {
     /// The handles of `handle`'s imports closure, without `handle` itself,
     /// as this session resolved them.
     pub(super) fn import_scope<E>(
         &self,
-        handle: &OntologyHandle<DocumentDigest>,
-    ) -> Result<Vec<OntologyHandle<DocumentDigest>>, RegistryError<E, DocumentDigest>> {
+        handle: &OntologyHandle<P::ContentId>,
+    ) -> RegistryResult<Scope<P>, E, P::ContentId> {
         let session = self.session();
         let root = session
             .admitted(handle.source())
@@ -21,8 +25,11 @@ impl<L> SessionRegistry<L> {
             .ok_or_else(|| RegistryError::NotResolved {
                 ontology: Box::new(handle.id().clone()),
             })?;
-        let identity = |resolved: &Resolved| -> (OntologyId, DocumentDigest) {
-            (resolved.handle.id().clone(), *resolved.handle.content())
+        let identity = |resolved: &Resolved<P::ContentId>| -> (OntologyId, P::ContentId) {
+            (
+                resolved.handle.id().clone(),
+                resolved.handle.content().clone(),
+            )
         };
         // bounded: one entry per ontology of the closure.
         let mut seen = HashSet::from([identity(&root)]);

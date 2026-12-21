@@ -1,30 +1,33 @@
 //! Which resident decodings to evict: a pure decision.
 
-use super::{ApproxBytes, MemoryBudget, key::DecodingKey};
+use owl_structural_model::{ApproxBytes, MemoryBudget};
+
+use super::key::DecodingKey;
 
 /// One evictable resident decoding.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Candidate {
-    pub(super) key: DecodingKey,
+#[derive(Debug, Clone)]
+pub(super) struct Candidate<C> {
+    pub(super) key: DecodingKey<C>,
     pub(super) last_used: u64,
     pub(super) size: ApproxBytes,
 }
 
 /// Least recently used first, until `incoming` more bytes fit the budget.
 #[derive(Debug)]
-pub(super) struct EvictionPlan {
+pub(super) struct EvictionPlan<C> {
     // bounded: at most every resident decoding.
-    victims: Vec<DecodingKey>,
+    victims: Vec<DecodingKey<C>>,
 }
 
-impl EvictionPlan {
+impl<C: Ord> EvictionPlan<C> {
     pub(super) fn select(
-        mut candidates: Vec<Candidate>,
+        mut candidates: Vec<Candidate<C>>,
         resident: ApproxBytes,
         incoming: ApproxBytes,
         budget: MemoryBudget,
     ) -> Self {
-        candidates.sort_by_key(|candidate| (candidate.last_used, candidate.key));
+        candidates
+            .sort_by(|one, other| (one.last_used, &one.key).cmp(&(other.last_used, &other.key)));
         let mut remaining = resident + incoming;
         let victims = candidates
             .into_iter()
@@ -40,24 +43,26 @@ impl EvictionPlan {
         Self { victims }
     }
 
-    pub(super) fn victims(&self) -> impl Iterator<Item = &DecodingKey> {
+    pub(super) fn victims(&self) -> impl Iterator<Item = &DecodingKey<C>> {
         self.victims.iter()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ApproxBytes, Candidate, DecodingKey, EvictionPlan, MemoryBudget};
+    use owl_structural_model::{ApproxBytes, MemoryBudget};
+
+    use super::{Candidate, DecodingKey, EvictionPlan};
     use crate::DocumentDigest;
 
-    fn key(byte: u8) -> DecodingKey {
+    fn key(byte: u8) -> DecodingKey<DocumentDigest> {
         DecodingKey {
             content: DocumentDigest::from_bytes([byte; 32]),
             context: None,
         }
     }
 
-    fn candidate(byte: u8, last_used: u64, size: u64) -> Candidate {
+    fn candidate(byte: u8, last_used: u64, size: u64) -> Candidate<DocumentDigest> {
         Candidate {
             key: key(byte),
             last_used,
@@ -77,7 +82,7 @@ mod tests {
             ApproxBytes::new(30),
             MemoryBudget::bytes(100),
         );
-        let victims: Vec<_> = plan.victims().copied().collect();
+        let victims: Vec<_> = plan.victims().cloned().collect();
         assert_eq!(victims, [key(2), key(3)]);
     }
 

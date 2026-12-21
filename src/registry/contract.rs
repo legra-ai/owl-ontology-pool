@@ -1,23 +1,22 @@
 //! [`OntologyRegistry`] for [`SessionRegistry`].
 
 use owl_structural_model::{
-    ContentOf, DeclarationsOf, ImportIri, OntologyHandle, OntologyLoader, OntologyPool,
-    OntologyRegistry, RegistryErrorOf, Resolution,
+    ContentOf, DeclarationsOf, ImportIri, OntologyHandle, OntologyPool, OntologyRegistry,
+    PoolLoader, RegistryErrorOf, Resolution,
 };
 
 use super::SessionRegistry;
-use crate::InProcessPool;
 
-impl<L: OntologyLoader> OntologyRegistry for SessionRegistry<L> {
-    type Pool = InProcessPool;
+impl<L: PoolLoader<P>, P: OntologyPool> OntologyRegistry for SessionRegistry<L, P> {
+    type Pool = P;
     type Loader = L;
 
-    fn pool(&self) -> &InProcessPool {
-        self.in_process_pool()
+    fn pool(&self) -> &P {
+        self.shared_pool()
     }
 
     fn loader(&self) -> &L {
-        self.local_loader()
+        self.own_loader()
     }
 
     fn resolve(
@@ -28,11 +27,13 @@ impl<L: OntologyLoader> OntologyRegistry for SessionRegistry<L> {
         self.resolve_closure(root)
     }
 
-    fn declarations(
+    async fn declarations(
         &self,
         handle: &OntologyHandle<ContentOf<Self>>,
     ) -> Result<DeclarationsOf<Self>, RegistryErrorOf<Self>> {
         let scope = self.import_scope(handle)?;
-        Ok(self.in_process_pool().declarations(&scope))
+        self.shared_pool()
+            .declarations(self.own_loader(), &scope)
+            .await
     }
 }

@@ -1,6 +1,6 @@
 //! Deriving the pool's content identity from a source fingerprint.
 
-use owl_structural_model::{DocumentSource, DocumentSyntax, SourceFingerprint};
+use owl_structural_model::{DocumentSource, DocumentSyntax, FromFingerprint, SourceFingerprint};
 
 use super::DocumentDigest;
 
@@ -58,8 +58,18 @@ impl DocumentDigest {
             DocumentSyntax::Turtle => 5,
             DocumentSyntax::NTriples => 6,
             DocumentSyntax::JsonLd => 7,
+            DocumentSyntax::StoredGraph => 8,
             _ => u8::MAX,
         }
+    }
+}
+
+/// A [`ContentPool`](crate::ContentPool) keyed by [`DocumentDigest`] serves
+/// every loader of byte documents: its identity is derived from their
+/// stock fingerprint.
+impl FromFingerprint<SourceFingerprint> for DocumentDigest {
+    fn from_fingerprint(fingerprint: &SourceFingerprint, source: &DocumentSource) -> Self {
+        Self::of_source(fingerprint, source)
     }
 }
 

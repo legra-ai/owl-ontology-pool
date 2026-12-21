@@ -19,7 +19,7 @@ impl StreamedSummary {
     )]
     pub(super) async fn of(
         opened: OpenedDocument<DocumentItems>,
-    ) -> Result<DocumentSummary, LoaderError> {
+    ) -> Result<DocumentSummary<DeclarationFacts>, LoaderError> {
         let (header, mut items) = opened.into_parts();
         let mut facts = DeclarationFacts::new();
         while let Some(item) = items.next().await {

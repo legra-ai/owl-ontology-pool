@@ -37,6 +37,7 @@ published in [`owl-structural-model`](https://crates.io/crates/owl-structural-mo
 | Know how imports and versions are chosen | [How imports are resolved](docs/resolution.md) |
 | See which file formats load and how | [File formats](docs/formats.md) |
 | Know what this does *not* promise | [Standards and limits](docs/limits.md) |
+| Build a pool for ontologies that are not files (a database, a graph store) | [Reusing the pool for your own storage](docs/reuse.md) |
 
 ## In one paragraph
 
@@ -44,7 +45,7 @@ Create one `InProcessPool` per program with a `MemoryBudget`, and one
 `SessionRegistry` per session over a clone of that pool and a `LocalLoader`.
 `resolve` returns the import graph; read its components in dependency order
 with `items`, which hands you a stream you pull one item at a time: each
-ontology's own annotations first, then its axioms.
+ontology's own annotations and its axioms, in the order of the document.
 Every operation is `async`, because any ontology may have been evicted and
 must be loaded again before you can read it. Identical documents share
 memory across registries, a reloaded document is checked against the

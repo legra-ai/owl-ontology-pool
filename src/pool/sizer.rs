@@ -6,13 +6,11 @@
 
 use std::io;
 
-use owl_structural_model::{Annotation, DocumentItem};
-
-use crate::pool::ApproxBytes;
+use owl_structural_model::{Annotation, ApproxBytes, DocumentItem};
 
 /// Measures the items of one document as they are decoded.
 #[derive(Debug, Default)]
-pub(crate) struct ItemSizer {
+pub(super) struct ItemSizer {
     sink: CountingSink,
     items: u64,
     annotations: u64,
@@ -20,7 +18,7 @@ pub(crate) struct ItemSizer {
 
 impl ItemSizer {
     /// Add the next item.
-    pub(crate) fn absorb(&mut self, item: &DocumentItem) {
+    pub(super) fn absorb(&mut self, item: &DocumentItem) {
         self.items += 1;
         // The sink never fails and the model's derived `Serialize` reports
         // no custom errors, so encoding an in-memory value cannot fail.
@@ -37,7 +35,7 @@ impl ItemSizer {
     /// The approximate in-memory size of the items absorbed so far: every
     /// item's shallow size, the boxed value of each ontology annotation,
     /// and the encoded size of their content.
-    pub(crate) fn bytes(&self) -> ApproxBytes {
+    pub(super) fn bytes(&self) -> ApproxBytes {
         let shallow = self
             .items
             .saturating_mul(std::mem::size_of::<DocumentItem>() as u64);

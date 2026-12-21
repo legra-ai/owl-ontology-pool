@@ -6,7 +6,9 @@ use std::{panic::AssertUnwindSafe, sync::Arc};
 
 use common::{Fixture, drain, import, tiny_budget};
 use owl_ontology_pool::{InProcessPool, MemoryBudget, TEST_ASSERTIONS};
-use owl_structural_model::{OntologyLoader, OntologyPin, OntologyPool, RegistryError, Residency};
+use owl_structural_model::{
+    OntologyLoader, OntologyPin, OntologyPool, RegistryError, Residency, ThrashCause,
+};
 
 #[tokio::test]
 async fn release_and_drop_are_counted_apart() {
@@ -35,7 +37,7 @@ async fn release_and_drop_are_counted_apart() {
         Residency::Evicted,
         "admission records the stub only"
     );
-    let context = pool.declarations([]);
+    let context = pool.declarations(&loader, &[]).await.unwrap();
     drop(drain(pool.items(&loader, &handle_a, context).await.unwrap()).await);
     assert_eq!(pool.residency(&handle_a), Residency::Resident, "pinned");
 
@@ -72,7 +74,8 @@ async fn alternating_reloads_under_a_tiny_budget_thrash() {
     let run = tokio::spawn(async move {
         for round in 0..1_000_000_u32 {
             let handle = &handles[(round % 2) as usize];
-            match pool.items(&*loader, handle, pool.declarations([])).await {
+            let context = pool.declarations(&*loader, &[]).await.unwrap();
+            match pool.items(&*loader, handle, context).await {
                 Ok(stream) => drop(drain(stream).await),
                 Err(error) => return Some(error),
             }
@@ -84,11 +87,19 @@ async fn alternating_reloads_under_a_tiny_budget_thrash() {
         let panic = run.expect_err("test builds panic on thrash").into_panic();
         let message = panic.downcast_ref::<String>().cloned().unwrap_or_default();
         assert!(message.contains("thrashing on"), "{message}");
+        assert!(message.contains("reloads in"), "{message}");
+        assert!(message.contains("budget 0.0 MiB"), "{message}");
+        assert!(
+            message.contains("is larger than the budget"),
+            "the message says which of budget and visiting order is wrong: {message}"
+        );
     } else {
         let error = run.expect("no panic in production builds");
-        assert!(
-            matches!(error, Some(RegistryError::Thrashing { reloads, .. }) if reloads >= 4),
-            "{error:?}"
-        );
+        let Some(RegistryError::Thrashing { report, .. }) = error else {
+            panic!("expected thrashing, got {error:?}");
+        };
+        assert!(report.reloads() >= 4, "{report}");
+        assert_eq!(report.budget(), tiny_budget());
+        assert_eq!(report.cause(), ThrashCause::OntologyExceedsBudget);
     }
 }

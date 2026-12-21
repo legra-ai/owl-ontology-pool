@@ -1,19 +1,21 @@
 //! Configuring a [`SessionRegistry`].
 
+use owl_structural_model::OntologyPool;
+
 use super::{SessionRegistry, VersionPin, session::Session};
 use crate::InProcessPool;
 
 /// Configures a [`SessionRegistry`].
 #[derive(Debug)]
-pub struct SessionRegistryBuilder<L> {
-    pool: InProcessPool,
+pub struct SessionRegistryBuilder<L, P = InProcessPool> {
+    pool: P,
     loader: L,
     // bounded: the pins the caller requests.
     pins: Vec<VersionPin>,
 }
 
-impl<L> SessionRegistryBuilder<L> {
-    pub(super) fn new(pool: InProcessPool, loader: L) -> Self {
+impl<L, P: OntologyPool> SessionRegistryBuilder<L, P> {
+    pub(super) fn new(pool: P, loader: L) -> Self {
         Self {
             pool,
             loader,
@@ -30,7 +32,7 @@ impl<L> SessionRegistryBuilder<L> {
 
     /// The configured registry.
     #[must_use]
-    pub fn build(self) -> SessionRegistry<L> {
+    pub fn build(self) -> SessionRegistry<L, P> {
         SessionRegistry::new(self.pool, self.loader, Session::with_pins(self.pins))
     }
 }

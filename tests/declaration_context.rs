@@ -51,12 +51,13 @@ async fn imported_declarations_type_the_rdf_mapping_without_loading_the_import()
     let resolution = registry.resolve(&import("a")).await.unwrap();
     let (a, b) = (member(&resolution, "a"), member(&resolution, "b"));
 
-    let context = registry.declarations(&a).unwrap();
+    let context = registry.declarations(&a).await.unwrap();
     let kinds = context.declared_kinds(&iri("b#p")).await.unwrap();
     assert!(kinds.contains(EntityKind::ObjectProperty));
     assert!(
         registry
             .declarations(&b)
+            .await
             .unwrap()
             .declared_kinds(&iri("b#p"))
             .await
@@ -72,7 +73,7 @@ async fn imported_declarations_type_the_rdf_mapping_without_loading_the_import()
     let b_report = pool
         .contents()
         .into_iter()
-        .find(|content| content.content() == *b.content())
+        .find(|content| content.content() == b.content())
         .unwrap();
     assert_eq!(
         (b_report.loads(), b_report.reloads()),
@@ -92,7 +93,7 @@ async fn without_the_import_the_assertion_is_refused() {
     let registry = SessionRegistry::builder(pool.clone(), loader).build();
     let resolution = registry.resolve(&import("a")).await.unwrap();
     let a = member(&resolution, "a");
-    let declarations = pool.declarations([]);
+    let declarations = pool.declarations(registry.loader(), &[]).await.unwrap();
     let mut stream = pool
         .items(registry.loader(), &a, declarations)
         .await
@@ -119,7 +120,7 @@ async fn a_handle_from_elsewhere_is_not_resolved() {
     let stranger = fixture.registry(&pool);
     let a = member(&resolved, "a");
     assert!(matches!(
-        stranger.declarations(&a),
+        stranger.declarations(&a).await,
         Err(RegistryError::NotResolved { .. })
     ));
 }
@@ -170,12 +171,12 @@ async fn registries_with_different_import_versions_keep_distinct_decodings() {
     let report = pool
         .contents()
         .into_iter()
-        .find(|content| content.content() == *a_one.content())
+        .find(|content| content.content() == a_one.content())
         .unwrap();
     assert_eq!((report.loads(), report.reloads()), (2, 0));
     assert_ne!(
-        one.declarations(&a_one).unwrap().identity(),
-        two.declarations(&a_two).unwrap().identity()
+        one.declarations(&a_one).await.unwrap().identity(),
+        two.declarations(&a_two).await.unwrap().identity()
     );
 }
 

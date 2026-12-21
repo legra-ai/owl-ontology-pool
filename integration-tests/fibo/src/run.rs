@@ -8,8 +8,8 @@ use std::{
 
 use futures_util::StreamExt;
 use owl_ontology_pool::{
-    ContentReport, FileLocation, InProcessPool, LocalLoader, MappingRefusals, MemoryBudget,
-    PoolStats, RefusalTally, SessionRegistry, XmlCatalog,
+    ContentReport, DocumentDigest, FileLocation, InProcessPool, LocalLoader, MappingRefusals,
+    MemoryBudget, PoolStats, RefusalTally, SessionRegistry, XmlCatalog,
 };
 use owl_structural_model::{DocumentItem, ImportIri, OntologyRegistry};
 
@@ -52,7 +52,7 @@ pub struct FiboRun {
     /// The pool's counters at the end.
     pub after_scan: PoolStats,
     /// Every content of the pool, in content order.
-    pub contents: Vec<ContentReport>,
+    pub contents: Vec<ContentReport<DocumentDigest>>,
     /// Strongly connected components and how many are cycles.
     pub components: (usize, usize),
     /// `DivergentOntology` diagnostics.

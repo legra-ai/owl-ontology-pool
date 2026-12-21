@@ -12,8 +12,9 @@ pub use loader::{
     DocumentItems, FileLocation, LoaderError, LocalLoader, LocalLoaderBuilder, MappingRefusals,
     RefusalTally,
 };
+pub use owl_structural_model::{ApproxBytes, MemoryBudget};
 pub use pool::{
-    ApproxBytes, ContentReport, ContextIdentity, InProcessPool, MemoryBudget, PoolItems, PoolPin,
+    ContentKey, ContentPool, ContentReport, ContextIdentity, InProcessPool, PoolItems, PoolPin,
     PoolStats, ScopeDeclarations, ThrashPolicy,
 };
 pub use registry::{SessionRegistry, SessionRegistryBuilder, VersionPin};

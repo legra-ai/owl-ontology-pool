@@ -8,34 +8,36 @@ use std::{
 };
 
 use futures_core::Stream;
-use owl_structural_model::{DocumentItem, OntologyId, RegistryError};
+use owl_structural_model::{ApproxBytes, DocumentItem, OntologyId, RegistryError};
 
-use super::{ApproxBytes, flight::Flight, in_process::Shared, key::DecodingKey, state::LoadKind};
-use crate::{DocumentDigest, digest::ItemSizer};
+use super::{
+    ContentKey, content_pool::Shared, flight::Flight, key::DecodingKey, sizer::ItemSizer,
+    state::LoadKind,
+};
 
 /// Passes each decoded item (ontology annotation or axiom) to its consumer as it is pulled, and while the
 /// copy is kept also appends it to the shared [`Flight`], reserving its
 /// bytes in the budget first. When a reservation fails the copy is
 /// abandoned at once and this reader streams through; a copy that completes
 /// becomes resident. Dropping the reader early abandons the copy.
-pub(super) struct Filling<S> {
+pub(super) struct Filling<S, C: ContentKey, D> {
     source: S,
     flight: Option<Arc<Flight>>,
     sizer: ItemSizer,
     reserved: ApproxBytes,
-    shared: Arc<Shared>,
-    key: DecodingKey,
+    shared: Arc<Shared<C, D>>,
+    key: DecodingKey<C>,
     id: OntologyId,
     kind: LoadKind,
     started: Instant,
     done: bool,
 }
 
-impl<S> Filling<S> {
+impl<S, C: ContentKey, D> Filling<S, C, D> {
     pub(super) fn new(
         source: S,
-        shared: Arc<Shared>,
-        (key, id): (DecodingKey, OntologyId),
+        shared: Arc<Shared<C, D>>,
+        (key, id): (DecodingKey<C>, OntologyId),
         (kind, flight): (LoadKind, Option<Arc<Flight>>),
         started: Instant,
     ) -> Self {
@@ -76,7 +78,7 @@ impl<S> Filling<S> {
         flight.abandon();
         let mut state = self.shared.lock();
         state.release(self.reserved);
-        state.decoding(self.key, &self.id).set_flight(None);
+        state.decoding(&self.key, &self.id).set_flight(None);
         self.reserved = ApproxBytes::ZERO;
     }
 
@@ -90,30 +92,35 @@ impl<S> Filling<S> {
         let completed = self.flight.take().and_then(|flight| flight.complete());
         let mut state = self.shared.lock();
         match completed {
-            Some(items) => state.install_reserved(self.key, &self.id, items, self.reserved),
-            None if size > limit => state.decoding(self.key, &self.id).mark_oversized(size),
-            None => {}
+            Some(items) => state.install_reserved(&self.key, &self.id, items, self.reserved),
+            None if size > limit => state.decoding(&self.key, &self.id).mark_oversized(size),
+            None => state.decoding(&self.key, &self.id).measure(size),
         }
         if self.kind == LoadKind::Load {
             state
-                .decoding(self.key, &self.id)
+                .decoding(&self.key, &self.id)
                 .monitor_mut()
                 .record_load(took);
         }
     }
 }
 
-impl<S> Drop for Filling<S> {
+// The reader never pins its content identity or the pool's bookkeeping in
+// place, so it moves freely whenever its source does.
+impl<S: Unpin, C: ContentKey, D> Unpin for Filling<S, C, D> {}
+
+impl<S, C: ContentKey, D> Drop for Filling<S, C, D> {
     fn drop(&mut self) {
         self.abandon();
     }
 }
 
-impl<S, E> Stream for Filling<S>
+impl<S, E, C, D> Stream for Filling<S, C, D>
 where
     S: Stream<Item = Result<DocumentItem, E>> + Unpin,
+    C: ContentKey,
 {
-    type Item = Result<DocumentItem, RegistryError<E, DocumentDigest>>;
+    type Item = Result<DocumentItem, RegistryError<E, C>>;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if self.done {

@@ -37,11 +37,11 @@ impl RdfDocument {
     }
 
     /// The header and the declared entities, without a declaration context.
-    pub(in crate::loader) fn summary(self) -> DocumentSummary {
+    pub(in crate::loader) fn summary(self) -> DocumentSummary<DeclarationFacts> {
         DocumentSummary::new(self.header, self.declarations)
     }
 
-    /// Stream the body (ontology annotations, then axioms), typed with the document's own declarations and
+    /// Stream the body (ontology annotations and axioms), typed with the document's own declarations and
     /// those `declarations` supplies from its imports closure.
     pub(in crate::loader) fn open<D: DeclarationContext + 'static>(
         self,

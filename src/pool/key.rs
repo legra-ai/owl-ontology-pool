@@ -3,31 +3,22 @@
 use owl_structural_model::DocumentSyntax;
 
 use super::ContextIdentity;
-use crate::DocumentDigest;
 
 /// The key of one decoded copy: the content, plus the declaration context
-/// for syntaxes whose decoding depends on it (the RDF family). Equal keys
-/// hold identical axioms.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) struct DecodingKey {
-    pub(super) content: DocumentDigest,
+/// for documents whose decoding depends on it (the RDF family, in text or
+/// stored). Equal keys hold identical axioms.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) struct DecodingKey<C> {
+    pub(super) content: C,
     pub(super) context: Option<ContextIdentity>,
 }
 
-impl DecodingKey {
+impl<C> DecodingKey<C> {
     /// The key of `content` in `syntax`, read under `context`.
-    pub(super) fn new(
-        content: DocumentDigest,
-        syntax: DocumentSyntax,
-        context: ContextIdentity,
-    ) -> Self {
-        let sensitive = !matches!(
-            syntax,
-            DocumentSyntax::Functional | DocumentSyntax::OwlXml | DocumentSyntax::Manchester
-        );
+    pub(super) fn new(content: C, syntax: DocumentSyntax, context: ContextIdentity) -> Self {
         Self {
             content,
-            context: sensitive.then_some(context),
+            context: syntax.decodes_under_declarations().then_some(context),
         }
     }
 }
@@ -43,25 +34,23 @@ mod tests {
     fn only_context_sensitive_syntaxes_key_by_context() {
         let content = DocumentDigest::from_bytes([1; 32]);
         let (one, two) = (
-            ContextIdentity::of(vec![]),
-            ContextIdentity::of(vec![content]),
+            ContextIdentity::of(std::iter::empty::<&DocumentDigest>()),
+            ContextIdentity::of([&content]),
         );
         let key = |syntax, context| DecodingKey::new(content, syntax, context);
-        assert_eq!(
-            key(DocumentSyntax::Functional, one),
-            key(DocumentSyntax::Functional, two)
-        );
-        assert_eq!(
-            key(DocumentSyntax::OwlXml, one),
-            key(DocumentSyntax::OwlXml, two)
-        );
-        assert_ne!(
-            key(DocumentSyntax::RdfXml, one),
-            key(DocumentSyntax::RdfXml, two)
-        );
-        assert_ne!(
-            key(DocumentSyntax::JsonLd, one),
-            key(DocumentSyntax::JsonLd, two)
-        );
+        for insensitive in [
+            DocumentSyntax::Functional,
+            DocumentSyntax::OwlXml,
+            DocumentSyntax::Manchester,
+        ] {
+            assert_eq!(key(insensitive, one), key(insensitive, two));
+        }
+        for sensitive in [
+            DocumentSyntax::RdfXml,
+            DocumentSyntax::JsonLd,
+            DocumentSyntax::StoredGraph,
+        ] {
+            assert_ne!(key(sensitive, one), key(sensitive, two));
+        }
     }
 }

@@ -23,7 +23,9 @@ same family are used: no Java and no Oxigraph.
 - **Functional and OWL/XML** documents are read as a stream. The header
   (ontology IRI, version IRI, imports) comes first; then one item is decoded
   each time the pool asks for the next: the ontology's annotations, which
-  both formats place before the axioms, then the axioms.
+  both formats place before the axioms, then the axioms. (That order comes
+  from these two grammars. The pool promises no order: an RDF document may
+  mix annotations and axioms.)
 - **RDF** documents (RDF/XML, Turtle, N-Triples, JSON-LD) are different. RDF spreads
   one axiom over several triples, and `owl-rdf-mapping` puts an axiom back
   together by looking up related triples. So each RDF document's triples are

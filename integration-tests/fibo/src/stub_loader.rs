@@ -16,8 +16,8 @@ use std::{
 
 use owl_ontology_pool::{DocumentItems, FileLocation, LoaderError, LocalLoader};
 use owl_structural_model::{
-    DeclarationContext, DocumentSource, DocumentSummary, DocumentSyntax, ImportIri,
-    OntologyLoader, OpenedDocument, SourceFingerprint,
+    DeclarationContext, DeclarationFacts, DocumentSource, DocumentSummary, DocumentSyntax,
+    ImportIri, OntologyLoader, OpenedDocument, SourceFingerprint,
 };
 
 /// A [`LocalLoader`] that stubs the imports it cannot locate.
@@ -79,6 +79,8 @@ impl StubbingLoader {
 
 impl OntologyLoader for StubbingLoader {
     type Error = LoaderError;
+    type Fingerprint = SourceFingerprint;
+    type Declarations = DeclarationFacts;
     type Items<D: DeclarationContext + 'static> = DocumentItems;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
@@ -92,7 +94,10 @@ impl OntologyLoader for StubbingLoader {
         self.inner.fingerprint(source).await
     }
 
-    async fn summarize(&self, source: &DocumentSource) -> Result<DocumentSummary, LoaderError> {
+    async fn summarize(
+        &self,
+        source: &DocumentSource,
+    ) -> Result<DocumentSummary<DeclarationFacts>, LoaderError> {
         self.inner.summarize(source).await
     }
 

@@ -4,21 +4,21 @@ use std::collections::{HashSet, VecDeque};
 
 use owl_structural_model::{
     ImportGraphBuilder, ImportIri, OntologyHandle, OntologyId, OntologyLoader, OntologyPin,
-    OntologyPool, RegistryError, RegistryResult, Resolution,
+    OntologyPool, PoolLoader, RegistryError, RegistryResult, Resolution,
 };
 
 use super::{SessionRegistry, session::Resolved};
-use crate::DocumentDigest;
 
-type Outcome<T, L> = RegistryResult<T, <L as OntologyLoader>::Error, DocumentDigest>;
+type Outcome<T, L, P> =
+    RegistryResult<T, <L as OntologyLoader>::Error, <P as OntologyPool>::ContentId>;
 
-impl<L: OntologyLoader> SessionRegistry<L> {
+impl<L: PoolLoader<P>, P: OntologyPool> SessionRegistry<L, P> {
     /// Breadth-first from the root: resolve and admit every import once,
     /// record each edge, then condense.
     pub(super) async fn resolve_closure(
         &self,
         root: &ImportIri,
-    ) -> Outcome<Resolution<DocumentDigest>, L> {
+    ) -> Outcome<Resolution<P::ContentId>, L, P> {
         let root = self.resolve_import(None, root).await?;
         let mut builder = ImportGraphBuilder::new(&root.handle);
         // bounded: one entry per ontology of the closure.
@@ -37,16 +37,16 @@ impl<L: OntologyLoader> SessionRegistry<L> {
         Ok(builder.build())
     }
 
-    fn identity(handle: &OntologyHandle<DocumentDigest>) -> (OntologyId, DocumentDigest) {
-        (handle.id().clone(), *handle.content())
+    fn identity(handle: &OntologyHandle<P::ContentId>) -> (OntologyId, P::ContentId) {
+        (handle.id().clone(), handle.content().clone())
     }
 
     /// The pinned document for `import`, located and admitted on first use.
     async fn resolve_import(
         &self,
-        importer: Option<&OntologyHandle<DocumentDigest>>,
+        importer: Option<&OntologyHandle<P::ContentId>>,
         import: &ImportIri,
-    ) -> Outcome<Resolved, L> {
+    ) -> Outcome<Resolved<P::ContentId>, L, P> {
         let effective = {
             let session = self.session();
             if let Some(resolved) = session.pinned(import) {
@@ -55,7 +55,7 @@ impl<L: OntologyLoader> SessionRegistry<L> {
             session.effective(import).clone()
         };
         let source = self
-            .local_loader()
+            .own_loader()
             .locate(&effective)
             .await
             .map_err(RegistryError::Source)?
@@ -72,10 +72,7 @@ impl<L: OntologyLoader> SessionRegistry<L> {
         let resolved = match admitted {
             Some(resolved) => resolved,
             None => {
-                let admission = self
-                    .in_process_pool()
-                    .admit(self.local_loader(), source)
-                    .await?;
+                let admission = self.shared_pool().admit(self.own_loader(), source).await?;
                 let (pin, header) = admission.into_parts();
                 let handle = pin.handle().clone();
                 pin.release().await.map_err(RegistryError::pool)?;
