@@ -386,9 +386,9 @@ dependencies = [
 
 [[package]]
 name = "owl-rdf-mapping"
-version = "0.0.23"
+version = "0.0.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97c8f120205f123ab5e7514cf1e904290b85d5dbdbb8a9681c6c0f72867a1be3"
+checksum = "8a706734c7cbe92d171fdbb7f90fa48c51c773d84b3b828129ff3f1eafb42695"
 dependencies = [
  "async-fs-io",
  "blake3",

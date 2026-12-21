@@ -90,6 +90,41 @@ async fn rdf_xml_matches_functional() {
     );
 }
 
+/// OWL 2 Mapping to RDF Graphs §3.1.2 allows a document exactly one
+/// ontology header. A document with two is refused when it is admitted,
+/// whichever header its syntax happens to state first.
+#[cfg(feature = "turtle")]
+#[tokio::test]
+async fn a_turtle_document_with_two_headers_is_refused() {
+    for (first, second) in [("x", "y"), ("y", "x")] {
+        let fixture = Fixture::new();
+        fixture.write(
+            "x.ttl",
+            &format!(
+                "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 <{EX}{first}> a owl:Ontology .\n<{EX}{second}> a owl:Ontology .\n\
+                 <{EX}x#A> a owl:Class .\n"
+            ),
+        );
+        let pool =
+            owl_ontology_pool::InProcessPool::new(owl_ontology_pool::MemoryBudget::mebibytes(16));
+        let failure = fixture
+            .registry(&pool)
+            .resolve(&import("x"))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                failure,
+                owl_structural_model::RegistryError::Source(
+                    owl_ontology_pool::LoaderError::Header { .. }
+                )
+            ),
+            "{failure:?}"
+        );
+    }
+}
+
 #[cfg(all(feature = "owl-functional", feature = "turtle"))]
 #[tokio::test]
 async fn turtle_matches_functional() {

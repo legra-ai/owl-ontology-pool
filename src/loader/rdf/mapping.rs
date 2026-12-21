@@ -90,8 +90,8 @@ impl<D: DeclarationContext + 'static> Producer<D> {
                 }
                 Ok(MappedItem::Header(HeaderItem::Import(_))) => continue,
                 // An annotation of another node typed owl:Ontology is not
-                // this ontology's; that second header was refused at its
-                // type triple.
+                // this ontology's; the mapper ends a document with a
+                // second header in an error once its items have streamed.
                 Ok(MappedItem::Header(HeaderItem::Annotation(_))) if !node.owns(subject) => {
                     continue;
                 }
