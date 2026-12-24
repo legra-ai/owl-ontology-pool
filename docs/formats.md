@@ -53,7 +53,11 @@ declaration context built from the pool's stubs: reading one document never
 loads its imports. By default
 (`MappingRefusals::Fail`) the first refusal ends the document with
 `LoaderError::Refused`. With `MappingRefusals::Skip(tally)` refusals are
-counted by kind in the `RefusalTally` and skipped.
+counted by kind in the `RefusalTally` and skipped. With
+`MappingRefusals::Observe(observer)` each refused statement is handed to
+your `RefusalObserver` before it is skipped: its document, the statement
+itself, a `RefusalKind` and, when a declaration is missing or conflicting,
+the IRI of the undeclared term. The observer decides what to keep.
 
 Two things are never skipped, because they are about the document as a
 whole and not about one statement. An RDF document must type exactly one

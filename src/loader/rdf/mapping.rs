@@ -19,7 +19,7 @@ use super::{
     lookup::ContextLookup,
     ontology_node::OntologyNode,
 };
-use crate::{LoaderError, MappingRefusals};
+use crate::{LoaderError, MappingRefusals, RefusedStatement};
 
 type Item = Result<DocumentItem, LoaderError>;
 
@@ -101,6 +101,11 @@ impl<D: DeclarationContext + 'static> Producer<D> {
                 Err(error) => match &self.refusals {
                     MappingRefusals::Skip(tally) => {
                         tally.count(&Self::kind(&error));
+                        continue;
+                    }
+                    MappingRefusals::Observe(observer) => {
+                        let statement = root.to_triple();
+                        observer.refused(RefusedStatement::new(&self.location, &statement, &error));
                         continue;
                     }
                     MappingRefusals::Fail => Err(LoaderError::refused(&self.location, error)),
