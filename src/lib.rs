@@ -16,6 +16,8 @@ pub use loader::{
     DocumentItems, FileLocation, LoaderError, LocalLoader, LocalLoaderBuilder, MappingRefusals,
     RefusalTally,
 };
+#[cfg(feature = "rdf-mapping")]
+pub use loader::{RefusalKind, RefusalObserver, RefusedStatement};
 pub use owl_structural_model::{ApproxBytes, MemoryBudget};
 pub use pool::{
     ContentKey, ContentPool, ContentReport, ContextIdentity, FaultResponse, ForeignDeclarations,

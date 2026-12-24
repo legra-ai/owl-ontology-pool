@@ -5,6 +5,9 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+#[cfg(feature = "rdf-mapping")]
+use super::RefusalObserver;
+
 /// The RDF syntaxes find axioms by offering candidate main triples to
 /// `owl-rdf-mapping`, which refuses structures it does not support or that
 /// lack the typing it needs. This decides what a refusal does.
@@ -16,6 +19,10 @@ pub enum MappingRefusals {
     Fail,
     /// Refused candidates are counted by kind in the tally and skipped.
     Skip(RefusalTally),
+    /// Every refused statement is handed to the observer, with its document,
+    /// the statement itself and the reason, and is then skipped.
+    #[cfg(feature = "rdf-mapping")]
+    Observe(Arc<dyn RefusalObserver>),
 }
 
 /// Counts of skipped refusals by kind, shared by every clone.

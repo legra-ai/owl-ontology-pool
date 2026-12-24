@@ -6,7 +6,11 @@
 mod common;
 
 use common::{EX, Fixture, drain, import, iri, tiny_budget};
-use owl_ontology_pool::{LocalLoader, MappingRefusals, SessionRegistry};
+use std::sync::Arc;
+
+use owl_ontology_pool::{
+    LocalLoader, MappingRefusals, RefusalKind, RefusalObserver, RefusedStatement, SessionRegistry,
+};
 use owl_structural_model::{
     Axiom, DeclarationContext, EntityKind, OntologyHandle, OntologyPool, OntologyRegistry,
     RegistryError, Residency,
@@ -110,6 +114,55 @@ async fn without_the_import_the_assertion_is_refused() {
         "{refused:?}"
     );
     assert!(drain(registry.items(&a).await.unwrap()).await.len() == 1);
+}
+
+/// Keeps what it is told, for a test's one refusal.
+#[derive(Debug, Default)]
+struct Noted(std::sync::Mutex<Vec<Note>>);
+
+/// The kind, the undeclared term, the predicate and the location.
+type Note = (RefusalKind, Option<String>, String, String);
+
+impl RefusalObserver for Noted {
+    fn refused(&self, refusal: RefusedStatement<'_>) {
+        self.0.lock().unwrap().push((
+            refusal.kind(),
+            refusal.undeclared().map(str::to_owned),
+            refusal.statement().predicate().as_str().to_owned(),
+            refusal.location().iri().as_str().to_owned(),
+        ));
+    }
+}
+
+#[tokio::test]
+async fn an_observer_is_told_which_term_is_undeclared_and_where() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "a.ttl",
+        &format!(
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+             <{EX}a> a owl:Ontology .\n<{EX}C> a owl:Class .\n\
+             <{EX}x> <{EX}p> <{EX}y> .\n"
+        ),
+    );
+    let noted = Arc::new(Noted::default());
+    let loader = LocalLoader::builder()
+        .directory(fixture.path())
+        .mapping_refusals(MappingRefusals::Observe(noted.clone()))
+        .build();
+    let registry = SessionRegistry::new(common::pool(tiny_budget()), loader);
+    let resolution = registry.resolve(&import("a")).await.unwrap();
+    let a = member(&resolution, "a");
+    let axioms = drain(registry.items(&a).await.unwrap()).await;
+    assert_eq!(axioms.len(), 1, "the declaration is still read: {axioms:?}");
+    let noted = noted.0.lock().unwrap();
+    let [(kind, undeclared, predicate, location)] = noted.as_slice() else {
+        panic!("one refusal: {noted:?}");
+    };
+    assert_eq!(*kind, RefusalKind::PropertyDeclaration);
+    assert_eq!(undeclared.as_deref(), Some(format!("{EX}p").as_str()));
+    assert_eq!(*predicate, format!("{EX}p"));
+    assert!(location.ends_with("/a.ttl"), "{location}");
 }
 
 #[tokio::test]
