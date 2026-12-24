@@ -2,6 +2,7 @@
 
 mod directory;
 mod error;
+mod file_uri;
 mod fingerprint;
 #[cfg(feature = "owl-functional")]
 mod functional;

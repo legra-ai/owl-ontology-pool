@@ -5,16 +5,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use owl_structural_model::ImportIri;
+use iri_rfc3987::IriRef;
+use owl_structural_model::{DocumentLocation, ImportIri};
 use quick_xml::{Reader, XmlVersion, events::Event};
 
-use crate::LoaderError;
+use crate::{FileLocation, LoaderError};
 
 /// The most `nextCatalog` hops followed from one catalog.
 const MAX_CATALOG_DEPTH: usize = 16;
 
-/// An OASIS XML catalog: `<uri name="ontology IRI" uri="relative file"/>`
-/// entries, resolved against the catalog's directory, plus the entries of
+/// An OASIS XML catalog: `<uri name="ontology IRI" uri="file"/>` entries,
+/// where `file` is relative to the catalog or a `file:` URI, plus the entries of
 /// every `<nextCatalog catalog=".."/>` it chains to.
 ///
 /// Earlier entries win over later ones and over chained catalogs, as in the
@@ -70,9 +71,27 @@ impl XmlCatalog {
         self.entries.is_empty()
     }
 
+    /// The file a reference of the catalog at `catalog` names.
+    ///
+    /// A reference is a URI: relative to the catalog or a `file:` URI, with
+    /// special characters percent-encoded. Hand-written catalogs hold plain
+    /// paths instead, with spaces for example; what is no URI is taken as a
+    /// path relative to the catalog.
+    fn file_at(catalog: &Path, reference: &str) -> PathBuf {
+        Self::resolved(catalog, reference)
+            .unwrap_or_else(|| catalog.parent().unwrap_or(Path::new(".")).join(reference))
+    }
+
+    fn resolved(catalog: &Path, reference: &str) -> Option<PathBuf> {
+        let reference = IriRef::parse(reference).ok()?;
+        let base = FileLocation::try_from_path(catalog).ok()?.location().ok()?;
+        let resolved = reference.resolve_against(base.iri()).ok()?;
+        let file = FileLocation::try_from_location(&DocumentLocation::new(resolved)).ok()?;
+        Some(file.path().to_path_buf())
+    }
+
     /// Add the `uri` entries of one catalog file; return its chained catalogs.
     fn read(&mut self, path: &Path, text: &str) -> Result<Vec<PathBuf>, LoaderError> {
-        let base = path.parent().unwrap_or(Path::new("."));
         let mut reader = Reader::from_str(text);
         // bounded: the nextCatalog elements of one catalog file.
         let mut chained = Vec::new();
@@ -92,12 +111,14 @@ impl XmlCatalog {
                     match element.local_name().as_ref() {
                         "uri" => {
                             if let (Some(name), Some(uri)) = (attributes.name, attributes.uri) {
-                                self.entries.entry(name).or_insert_with(|| base.join(uri));
+                                self.entries
+                                    .entry(name)
+                                    .or_insert_with(|| Self::file_at(path, &uri));
                             }
                         }
                         "nextCatalog" => {
                             if let Some(next) = attributes.catalog {
-                                chained.push(base.join(next));
+                                chained.push(Self::file_at(path, &next));
                             }
                         }
                         _ => {}

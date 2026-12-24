@@ -22,7 +22,9 @@ permalink: /resolution/
    </catalog>
    ```
 
-   `nextCatalog` chains to further catalogs (up to 16 deep). Earlier entries
+   `uri` may also be a `file:` URI. Special characters such as spaces are
+   percent-encoded in a URI (`my%20file.rdf`); a plain path with spaces is
+   accepted too. `nextCatalog` chains to further catalogs (up to 16 deep). Earlier entries
    win.
 3. **Directories**: on first use the loader reads the header of every
    recognised document under its directories, recursively, and indexes the

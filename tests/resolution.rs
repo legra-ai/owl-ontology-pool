@@ -7,7 +7,8 @@ mod common;
 
 use common::{EX, Fixture, import, iri};
 use owl_ontology_pool::{
-    InProcessPool, LoaderError, LocalLoader, MemoryBudget, SessionRegistry, VersionPin, XmlCatalog,
+    FileLocation, InProcessPool, LoaderError, LocalLoader, MemoryBudget, SessionRegistry,
+    VersionPin, XmlCatalog,
 };
 use owl_structural_model::{OntologyRegistry, RegistryDiagnostic, RegistryError};
 
@@ -66,6 +67,35 @@ async fn catalogs_and_chained_catalogs_resolve_imports() {
     let resolution = registry.resolve(&import("a")).await.unwrap();
     assert_eq!(resolution.graph().components_in_dependency_order().len(), 3);
     assert_eq!(resolution.diagnostics().len(), 0);
+}
+
+#[tokio::test]
+async fn catalog_references_are_uris_or_plain_paths() {
+    let fixture = Fixture::new();
+    let absolute = fixture.functional("far away/d.ofn", "d", None, &[], &[]);
+    fixture.functional("sub dir/b.ofn", "b", None, &[], &[]);
+    fixture.functional("sub dir/c.ofn", "c", None, &[], &[]);
+    fixture.functional("a.ofn", "a", None, &["b", "c", "d"], &[]);
+    let location = FileLocation::try_from_path(&absolute)
+        .unwrap()
+        .location()
+        .unwrap();
+    let catalog = fixture.write(
+        "catalog-v001.xml",
+        &format!(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\
+             <uri name=\"{EX}a\" uri=\"./a.ofn\"/>\
+             <uri name=\"{EX}b\" uri=\"sub%20dir/b.ofn\"/>\
+             <uri name=\"{EX}c\" uri=\"sub dir/c.ofn\"/>\
+             <uri name=\"{EX}d\" uri=\"{}\"/></catalog>",
+            location.iri()
+        ),
+    );
+    let catalog = XmlCatalog::load(&catalog).await.unwrap();
+    let loader = LocalLoader::builder().catalog(catalog).build();
+    let registry = SessionRegistry::builder(pool(), loader).build();
+    let resolution = registry.resolve(&import("a")).await.unwrap();
+    assert_eq!(resolution.graph().components_in_dependency_order().len(), 4);
 }
 
 #[tokio::test]
