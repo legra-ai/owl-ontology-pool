@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 
 use super::{
-    ProjectDiagnostic, ProjectScan, RegisteredOntology, folder::ScanFolder, walk::ProjectWalk,
+    ProjectDiagnostic, ProjectScan, RegisteredOntology, catalogs::ProjectCatalog,
+    folder::ScanFolder, read_catalogs::CatalogReader, walk::ProjectWalk,
 };
 use crate::{FileLocation, LoaderError, LocalLoader, loader::DocumentName};
 
@@ -15,6 +16,8 @@ pub(super) struct Scanner {
     walk: ProjectWalk,
     // bounded: one entry per ontology document of the project.
     ontologies: Vec<RegisteredOntology>,
+    // bounded: one path per Protégé catalog of the project.
+    catalogs: Vec<PathBuf>,
     // bounded: one entry per file or folder that could not be read.
     diagnostics: Vec<ProjectDiagnostic>,
 }
@@ -39,7 +42,16 @@ impl Scanner {
                 Err(error) => scanner.diagnostics.push(ProjectDiagnostic::Folder(error)),
             }
         }
-        Ok(ProjectScan::new(scanner.ontologies, scanner.diagnostics))
+        let catalogs = CatalogReader::new(&scanner.ontologies, &mut scanner.diagnostics)
+            .read(&scanner.catalogs)
+            .await;
+        let (catalogs, elsewhere) = catalogs;
+        Ok(ProjectScan::new(
+            scanner.ontologies,
+            elsewhere,
+            catalogs,
+            scanner.diagnostics,
+        ))
     }
 
     /// The file's own folder, if the walk of the project left it out: it is
@@ -74,6 +86,10 @@ impl Scanner {
             while reading.len() < Self::FILES_AT_ONCE
                 && let Some(path) = self.walk.next(&mut self.diagnostics).await
             {
+                if ProjectCatalog::is_catalog(&path) {
+                    self.catalogs.push(path);
+                    continue;
+                }
                 reading.push(async move {
                     let read = Self::read(&path).await;
                     (path, read)
@@ -91,7 +107,7 @@ impl Scanner {
     }
 
     /// The ontology in `path`; none if it is no ontology document.
-    async fn read(path: &Path) -> Result<Option<RegisteredOntology>, LoaderError> {
+    pub(super) async fn read(path: &Path) -> Result<Option<RegisteredOntology>, LoaderError> {
         let Some(source) = LocalLoader::source_of(path).await? else {
             return Ok(None);
         };

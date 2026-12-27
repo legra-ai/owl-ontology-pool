@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use owl_structural_model::ImportIri;
+
 use crate::LoaderError;
 
 /// A part of a project the scan could not read. The scan goes on without
@@ -15,6 +17,20 @@ pub enum ProjectDiagnostic {
     /// A `.gitignore` file could not be read, so its patterns do not count.
     #[error("the ignore file was not read: {0}")]
     IgnoreFile(#[source] LoaderError),
+    /// A Protégé catalog could not be read, or not all catalogs it chains to.
+    #[error("the catalog was not read: {0}")]
+    Catalog(#[source] LoaderError),
+    /// An entry of a catalog names a file that does not exist. The entry
+    /// does not count.
+    #[error("{} maps {ontology} to {}, which does not exist", catalog.display(), path.display())]
+    CatalogEntry {
+        /// The catalog.
+        catalog: Box<Path>,
+        /// The IRI the entry maps.
+        ontology: ImportIri,
+        /// The file that does not exist.
+        path: Box<Path>,
+    },
     /// An ontology document could not be read as far as its ontology IRI.
     #[error("the document was not read: {error}")]
     Document {
@@ -34,18 +50,21 @@ impl ProjectDiagnostic {
         }
     }
 
-    /// The file or folder that was not read.
+    /// The file or folder that was not read, or does not exist.
     #[must_use]
     pub fn path(&self) -> Option<&Path> {
         match self {
-            Self::Document { path, .. } => Some(path),
-            Self::Folder(error) | Self::IgnoreFile(error) => error.path(),
+            Self::Document { path, .. } | Self::CatalogEntry { path, .. } => Some(path),
+            Self::Folder(error) | Self::IgnoreFile(error) | Self::Catalog(error) => error.path(),
         }
     }
 
-    /// Whether an ontology may be hidden behind this: a document or a
-    /// folder that was not read, not an ignore file.
-    pub(crate) fn may_hide_ontology(&self) -> bool {
-        matches!(self, Self::Document { .. } | Self::Folder(_))
+    /// Whether `wanted` may be missing because of this.
+    pub(crate) fn may_hide(&self, wanted: &ImportIri) -> bool {
+        match self {
+            Self::Document { .. } | Self::Folder(_) | Self::Catalog(_) => true,
+            Self::CatalogEntry { ontology, .. } => ontology == wanted,
+            Self::IgnoreFile(_) => false,
+        }
     }
 }

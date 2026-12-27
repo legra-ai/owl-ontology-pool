@@ -24,8 +24,11 @@ use crate::{ProjectOntologies, XmlCatalog};
 /// It locates an import IRI, in this order, as a `file:` IRI naming an
 /// existing file, through its XML catalogs (first entry wins), then by the
 /// ontology and version IRIs that the documents of its projects and
-/// directories declare. An IRI declared by several documents there is an
-/// [`LoaderError::AmbiguousImport`]; pin a version IRI instead. If no
+/// directories declare, then through the Protégé catalogs in those. An IRI
+/// declared by several documents there is an
+/// [`LoaderError::AmbiguousImport`], unless
+/// [`ProjectScan::choice`](crate::ProjectScan::choice) decides; or pin a
+/// version IRI. If no
 /// document declares it and some could not be read, the error is
 /// [`LoaderError::NotFoundAmongUnreadable`], which names them.
 ///

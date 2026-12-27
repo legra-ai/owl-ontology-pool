@@ -74,9 +74,9 @@ the scan.
 
 For scale: the FIBO repository holds 298 ontology documents in 13 MB. On an
 Apple Silicon laptop under heavy load from other programs a scan took
-between 0.07 and 1.0 seconds and about 4 MiB of memory, and found each under
+between 0.05 and 1.0 seconds and about 5 MiB of memory, and found each under
 the name a complete read gives. A complete read of the same documents took
-more than 4 seconds.
+1.5 to 5 seconds.
 
 **When.** At the first `scan()`, once. Clones of a `ProjectOntologies`
 share the result, which stays in memory; nothing is written. A program that
@@ -94,11 +94,47 @@ because one of them may be the missing ontology.
 order of their paths. A caller that needs one fact can accept it when they
 agree. An import needs one document, so there it is an error, see below.
 
+### Protégé catalogs in the project
+
+You need no catalog. If the scan meets files called `catalog-v001.xml`, it
+reads them too (one that `.gitignore` excludes is not met). They serve two
+purposes:
+
+- **Files elsewhere.** An IRI that no file of the project declares is looked
+  up in the catalogs. They may name a file outside the project or in an
+  ignored folder.
+- **Choosing between copies.** If several files declare the IRI, a catalog
+  can decide, but only one whose folder holds *all* of these files. If there
+  are several such catalogs, the one in the deepest folder wins.
+
+Why not every catalog? Protégé writes one into each folder it opens a file
+from. Say someone once opened an old copy in `archive/`:
+
+```text
+project/
+  shop.ttl                    declares https://example.org/shop/
+  archive/
+    shop.ttl                  declares https://example.org/shop/ as well
+    catalog-v001.xml          names archive/shop.ttl
+```
+
+The catalog in `archive/` knows only the copy next to it. If it could
+decide, the whole project would silently use the archived shop ontology. So
+it does not count here, and the import is `AmbiguousImport`. A catalog in
+`project/` does count, because both files are below it.
+
+A catalog that cannot be read is a diagnostic. So is an entry whose file does
+not exist: it is passed over, and the search goes on.
+
+`ProjectScan::choice` gives the one document these rules lead to;
+`candidates` still gives all of them.
+
 ## Choosing a version
 
 The loader never silently picks one of several documents. If two documents
 in your projects or directories declare the same imported IRI, locating it fails with
-`AmbiguousImport`, listing both files. Choose one with a `VersionPin`:
+`AmbiguousImport`, listing both files. Choose one with a `VersionPin`, or
+with a [catalog](#protégé-catalogs-in-the-project) above them:
 
 ```rust,ignore
 SessionRegistry::builder(pool, loader)

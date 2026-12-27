@@ -5,6 +5,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod catalogs;
 mod folders;
 #[cfg(unix)]
 mod links;

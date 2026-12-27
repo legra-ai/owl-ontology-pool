@@ -50,7 +50,7 @@ it, and each is sized by something you should know about:
   when the read ends, but a single RDF document larger than memory cannot
   be read.
 - **What a project scan found.** The path and the IRIs of each ontology
-  document, and one entry per file that could not be read. No statement of
+  document, one entry per file a catalog of the project names, and one entry per file that could not be read. No statement of
   an ontology is kept.
 - **Bookkeeping.** One stub per distinct content, one small record per
   (content, declaration context) pair that was read, and at most 4,096
