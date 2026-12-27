@@ -45,8 +45,7 @@ impl ProjectDiagnostic {
 
     /// Whether an ontology may be hidden behind this: a document or a
     /// folder that was not read, not an ignore file.
-    #[must_use]
-    pub fn may_hide_ontology(&self) -> bool {
+    pub(crate) fn may_hide_ontology(&self) -> bool {
         matches!(self, Self::Document { .. } | Self::Folder(_))
     }
 }
