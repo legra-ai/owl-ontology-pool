@@ -43,6 +43,10 @@ permalink: /limits/
   you set another `HeaderLimit`. A larger file whose header does not end
   before that is not found under its IRI. The scan reports it as
   `HeaderBeyondLimit`, and an import that is not found names it.
+- **A catalog of more than 16 MiB is not read.** The scan reports it as
+  `CatalogTooLarge`; `XmlCatalog::load` fails with the error of that name.
+- **Only regular files are opened**, and links to them where a catalog names
+  one. A folder, named pipe or device is reported as `NotARegularFile`.
 - **An RDF header must be in one place.** A version IRI or a second ontology
   stated further down is not noticed ([details](resolution.md#finding-the-ontologies-of-a-project)).
 

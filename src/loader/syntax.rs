@@ -5,7 +5,7 @@ use std::path::Path;
 use owl_structural_model::DocumentSyntax;
 use tokio::io::AsyncReadExt;
 
-use super::LoaderError;
+use super::{LoaderError, regular_file::RegularFile};
 
 /// How many leading bytes are inspected for XML and Functional documents.
 const SNIFF_BYTES: u64 = 8192;
@@ -34,9 +34,7 @@ impl SyntaxSniffer {
     }
 
     async fn sniff(path: &Path) -> Result<Option<DocumentSyntax>, LoaderError> {
-        let file = tokio::fs::File::open(path)
-            .await
-            .map_err(|error| LoaderError::io(path, error))?;
+        let file = RegularFile::open(path).await?;
         // bounded: the first `SNIFF_BYTES` of the file.
         let mut head = Vec::new();
         file.take(SNIFF_BYTES)

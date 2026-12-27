@@ -13,7 +13,10 @@ use super::{
     catalogs::{ProjectCatalog, ProjectCatalogs},
     scanner::Scanner,
 };
-use crate::{FileLocation, HeaderLimit, LoaderError, XmlCatalog, catalog::CatalogEntry};
+use crate::{
+    FileLocation, HeaderLimit, LoaderError, XmlCatalog,
+    catalog::{CatalogEntry, CatalogFiles},
+};
 
 /// Reads the catalogs a scan has found.
 pub(super) struct CatalogReader<'a> {
@@ -69,10 +72,11 @@ impl<'a> CatalogReader<'a> {
     ) -> (ProjectCatalogs, Vec<RegisteredOntology>) {
         // bounded: one per catalog file of the project.
         let mut read = Vec::new();
+        let mut files = CatalogFiles::default();
         for path in catalogs {
             let mut catalog = ProjectCatalog::new(path);
-            let entries = XmlCatalog::load_readable(path, |error| {
-                self.diagnostics.push(ProjectDiagnostic::Catalog(error));
+            let entries = XmlCatalog::load_readable(path, &mut files, |error| {
+                self.diagnostics.push(ProjectDiagnostic::catalog(error));
             })
             .await;
             for (name, entry) in entries.into_entries() {

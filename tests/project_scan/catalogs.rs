@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use owl_ontology_pool::{
-    LoaderError, LocalLoader, ProjectDiagnostic, ProjectOntologies, ProjectScan,
+    LoaderError, LocalLoader, ProjectDiagnostic, ProjectOntologies, ProjectScan, XmlCatalog,
 };
 use owl_structural_model::{DocumentSource, OntologyLoader};
 
@@ -197,4 +197,31 @@ async fn broken_and_circular_catalogs_do_not_stop_the_scan() {
         unread,
         ["project/broken/catalog-v001.xml", "project/nowhere.xml"]
     );
+}
+
+#[tokio::test]
+async fn a_catalog_over_its_limit_is_a_diagnostic() {
+    const LIMIT: usize = 16 * 1024 * 1024;
+    let fixture = Fixture::new();
+    ontology(&fixture, "library/b.ofn", "b");
+    let text = format!("<catalog><uri name=\"{EX}b\" uri=\"../library/b.ofn\"/></catalog>");
+    // Exactly the limit is read, one byte more is not.
+    for (size, is_read) in [(LIMIT, true), (LIMIT + 1, false)] {
+        fixture.write(
+            "project/catalog-v001.xml",
+            &(text.clone() + &" ".repeat(size - text.len())),
+        );
+        let project = ProjectOntologies::within(fixture.path().join("project"));
+        let scan = project.scan().await.unwrap();
+        assert_eq!(scan.elsewhere().len(), usize::from(is_read));
+        let too_large = |it| matches!(it, &ProjectDiagnostic::CatalogTooLarge { .. });
+        assert_eq!(scan.diagnostics().len(), usize::from(!is_read));
+        assert!(scan.diagnostics().all(too_large));
+        let loaded = XmlCatalog::load(&fixture.path().join("project/catalog-v001.xml")).await;
+        match loaded {
+            Ok(catalog) => assert!(is_read && catalog.len() == 1),
+            Err(LoaderError::CatalogTooLarge { .. }) => assert!(!is_read),
+            Err(other) => panic!("{other}"),
+        }
+    }
 }

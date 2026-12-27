@@ -16,18 +16,19 @@ use tokio::{
     io::{AsyncRead, ReadBuf},
 };
 
-use super::{HeaderLimit, LoaderError};
+use super::{LoaderError, regular_file::RegularFile};
 
 /// An open document.
-pub(super) type DocumentFile = Limited<File>;
+pub(crate) type DocumentFile = Limited<File>;
 
 /// A source that fails when a limit is reached before its end.
 #[derive(Debug)]
-pub(super) struct Limited<R> {
+pub(crate) struct Limited<R> {
     inner: R,
     size: u64,
-    /// The bytes that may still be read, if the source is larger than its
-    /// limit.
+    /// The bytes that may still be read. Counted whatever `size` says: a
+    /// file can grow while it is read, and some systems state 0 for files
+    /// that have content.
     left: Option<u64>,
     stopped: LimitWatch,
 }
@@ -35,36 +36,39 @@ pub(super) struct Limited<R> {
 /// Says after a failure whether the limit was its cause: the codecs wrap the
 /// error of their source.
 #[derive(Debug, Clone, Default)]
-pub(super) struct LimitWatch(Arc<AtomicBool>);
+pub(crate) struct LimitWatch(Arc<AtomicBool>);
 
 impl LimitWatch {
     /// Whether the limit stopped the reading.
-    pub(super) fn has_stopped(&self) -> bool {
+    pub(crate) fn has_stopped(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
 }
 
 impl DocumentFile {
     /// Open the file at `path`, to read all of it or up to `limit`.
-    pub(super) async fn open(path: &Path, limit: Option<HeaderLimit>) -> Result<Self, LoaderError> {
-        let failed = |error| LoaderError::io(path, error);
-        let file = File::open(path).await.map_err(failed)?;
-        let size = file.metadata().await.map_err(failed)?.len();
+    /// Only a regular file is opened.
+    pub(crate) async fn open(path: &Path, limit: Option<u64>) -> Result<Self, LoaderError> {
+        let file = RegularFile::open(path).await?;
+        let metadata = file.metadata().await;
+        let size = metadata
+            .map_err(|error| LoaderError::io(path, error))?
+            .len();
         Ok(Self::new(file, size, limit))
     }
 }
 
 impl<R> Limited<R> {
-    fn new(inner: R, size: u64, limit: Option<HeaderLimit>) -> Self {
+    fn new(inner: R, size: u64, limit: Option<u64>) -> Self {
         Self {
             inner,
             size,
-            left: limit.map(HeaderLimit::get).filter(|limit| *limit < size),
+            left: limit,
             stopped: LimitWatch::default(),
         }
     }
 
-    /// The size of the document when it was opened.
+    /// The size the document was said to have when it was opened.
     #[cfg_attr(
         not(any(feature = "owl-xml", feature = "rdf-xml", feature = "json-ld")),
         allow(dead_code, reason = "used by codecs disabled in this build")
@@ -74,7 +78,7 @@ impl<R> Limited<R> {
     }
 
     /// Tells later whether the limit stopped the reading.
-    pub(super) fn watch(&self) -> LimitWatch {
+    pub(crate) fn watch(&self) -> LimitWatch {
         self.stopped.clone()
     }
 }
@@ -89,7 +93,17 @@ impl<R: AsyncRead + Unpin> AsyncRead for Limited<R> {
             return Pin::new(&mut self.inner).poll_read(context, buffer);
         };
         if left == 0 {
-            self.stopped.0.store(true, Ordering::Relaxed);
+            // Only one more byte tells a source that ends here from one that
+            // goes on.
+            let mut next = [0];
+            let mut next = ReadBuf::new(&mut next);
+            if !self.stopped.has_stopped() {
+                ready!(Pin::new(&mut self.inner).poll_read(context, &mut next))?;
+                if next.filled().is_empty() {
+                    return Poll::Ready(Ok(()));
+                }
+                self.stopped.0.store(true, Ordering::Relaxed);
+            }
             return Poll::Ready(Err(io::Error::other("the reading limit is reached")));
         }
         let most = usize::try_from(left).unwrap_or(usize::MAX);
@@ -113,7 +127,7 @@ mod tests {
 
     use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
 
-    use super::{HeaderLimit, Limited};
+    use super::Limited;
 
     /// Counts the bytes that are read from it.
     struct Counting<'a> {
@@ -134,12 +148,12 @@ mod tests {
         }
     }
 
-    /// What is read of `bytes` under `limit`: the bytes handed out, those
-    /// taken from the source, whether that failed, and whether by the limit.
-    async fn read(bytes: &[u8], limit: Option<u64>) -> (Vec<u8>, usize, bool, bool) {
+    /// What is read of `bytes`, said to be `size` many, under `limit`: the
+    /// bytes handed out, those taken from the source, whether that failed,
+    /// and whether by the limit.
+    async fn read(bytes: &[u8], size: u64, limit: Option<u64>) -> (Vec<u8>, usize, bool, bool) {
         let source = Counting { bytes, read: 0 };
-        let limit = limit.map(HeaderLimit::bytes);
-        let mut limited = Limited::new(source, bytes.len() as u64, limit);
+        let mut limited = Limited::new(source, size, limit);
         let watch = limited.watch();
         let mut out = Vec::new();
         let failed = limited.read_to_end(&mut out).await.is_err();
@@ -147,12 +161,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_byte_beyond_the_limit_is_read() {
+    async fn the_limit_holds_whatever_the_stated_size() {
         let bytes: Vec<u8> = (0..=255).cycle().take(100_000).collect();
         for limit in [0, 1, 8_192, 99_999] {
             let taken = usize::try_from(limit).unwrap();
-            let expected = (bytes[..taken].to_vec(), taken, true, true);
-            assert!(read(&bytes, Some(limit)).await == expected, "{limit}");
+            // One byte more is taken, to see that the source goes on.
+            let expected = (bytes[..taken].to_vec(), taken + 1, true, true);
+            for size in [0, 1, 100_000] {
+                let read = read(&bytes, size, Some(limit)).await;
+                assert!(read == expected, "{limit} of {size}");
+            }
         }
     }
 
@@ -161,7 +179,10 @@ mod tests {
         let bytes = vec![7; 100_000];
         for limit in [None, Some(100_000), Some(u64::MAX)] {
             let expected = (bytes.clone(), 100_000, false, false);
-            assert!(read(&bytes, limit).await == expected, "{limit:?}");
+            for size in [0, 1, 100_000, 200_000] {
+                let read = read(&bytes, size, limit).await;
+                assert!(read == expected, "{limit:?} of {size}");
+            }
         }
     }
 }

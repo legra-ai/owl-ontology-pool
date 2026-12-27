@@ -37,6 +37,18 @@ pub enum LoaderError {
         /// What is wrong with it.
         reason: String,
     },
+    /// A catalog file is larger than the loader reads.
+    #[error("catalog {}: larger than {limit} bytes", path.display())]
+    CatalogTooLarge {
+        /// The catalog file.
+        path: PathBuf,
+        /// The size in bytes up to which a catalog is read.
+        limit: u64,
+    },
+    /// A path names a folder, a named pipe, a device or the like. It is not
+    /// opened: it might never end.
+    #[error("{}: not a regular file", .0.display())]
+    NotARegularFile(PathBuf),
     /// A location is not a `file:` IRI of an absolute path.
     #[error("not a local file location: {0}")]
     NotAFile(Box<DocumentLocation>),
@@ -111,7 +123,9 @@ impl LoaderError {
         match self {
             Self::Io { path, .. }
             | Self::Catalog { path, .. }
+            | Self::CatalogTooLarge { path, .. }
             | Self::HeaderBeyondLimit { path, .. }
+            | Self::NotARegularFile(path)
             | Self::UnknownSyntax(path) => Some(path),
             _ => None,
         }

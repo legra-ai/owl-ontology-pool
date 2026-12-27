@@ -13,6 +13,8 @@ mod loading;
 #[cfg(all(feature = "rdf-xml", feature = "turtle"))]
 mod rdf;
 mod refresh;
+#[cfg(unix)]
+mod special_files;
 
 use std::path::Path;
 

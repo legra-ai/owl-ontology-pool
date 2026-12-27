@@ -10,7 +10,7 @@ use ignore::{
     gitignore::{Gitignore, GitignoreBuilder},
 };
 
-use crate::LoaderError;
+use crate::{LoaderError, loader::RegularFile};
 
 /// The `.gitignore` file of a folder, with those of the folders above it.
 #[derive(Debug)]
@@ -31,6 +31,13 @@ impl Ignored {
         above: Option<&Arc<Self>>,
     ) -> Result<Option<Arc<Self>>, LoaderError> {
         let path = folder.join(Self::NAME);
+        let exists = async_fs_io::try_exists(&path)
+            .await
+            .map_err(|error| LoaderError::file_system(&path, error))?;
+        if !exists {
+            return Ok(above.cloned());
+        }
+        RegularFile::check(&path).await?;
         // bounded: one ignore file of at most `MAX_BYTES`.
         let text = async_fs_io::read_string_bounded_if_exists(&path, Self::MAX_BYTES)
             .await

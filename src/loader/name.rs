@@ -23,7 +23,7 @@ impl DocumentName {
         limit: HeaderLimit,
     ) -> Result<Option<OntologyId>, LoaderError> {
         let file = FileLocation::try_from_location(source.location())?;
-        let document = DocumentFile::open(file.path(), Some(limit)).await?;
+        let document = DocumentFile::open(file.path(), Some(limit.get())).await?;
         let watch = document.watch();
         Self::read_header(source, document).await.map_err(|error| {
             if watch.has_stopped() {

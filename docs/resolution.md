@@ -126,8 +126,9 @@ decide, the whole project would silently use the archived shop ontology. So
 it does not count here, and the import is `AmbiguousImport`. A catalog in
 `project/` does count, because both files are below it.
 
-A catalog that cannot be read is a diagnostic. So is an entry whose file does
-not exist: it is passed over, and the search goes on.
+A catalog that cannot be read or is larger than 16 MiB is a diagnostic. So is
+an entry whose file does not exist or is no regular file, such as a named
+pipe: it is passed over, and the search goes on.
 
 `ProjectScan::choice` gives the one document these rules lead to;
 `candidates` still gives all of them.

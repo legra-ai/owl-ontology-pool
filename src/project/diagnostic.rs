@@ -29,6 +29,18 @@ pub enum ProjectDiagnostic {
     /// A Protégé catalog could not be read, or not all catalogs it chains to.
     #[error("the catalog was not read: {0}")]
     Catalog(#[source] LoaderError),
+    /// A catalog is larger than a scan reads, so none of it counts.
+    #[error("the catalog {} was not read: it is larger than {limit} bytes", path.display())]
+    CatalogTooLarge {
+        /// The catalog.
+        path: Box<Path>,
+        /// The size in bytes up to which a catalog is read.
+        limit: u64,
+    },
+    /// A catalog names something that is no regular file: a folder, a named
+    /// pipe or a device. It is not opened, since it might never end.
+    #[error("{} is not a regular file and was not opened", .0.display())]
+    NotARegularFile(Box<Path>),
     /// An entry of a catalog names a file that does not exist. The entry
     /// does not count.
     #[error("{} maps {ontology} to {}, which does not exist", catalog.display(), path.display())]
@@ -56,7 +68,19 @@ impl ProjectDiagnostic {
         let path = path.into();
         match error {
             LoaderError::HeaderBeyondLimit { limit, .. } => Self::HeaderBeyondLimit { path, limit },
+            LoaderError::NotARegularFile(_) => Self::NotARegularFile(path),
             error => Self::Document { path, error },
+        }
+    }
+
+    pub(super) fn catalog(error: LoaderError) -> Self {
+        match error {
+            LoaderError::CatalogTooLarge { path, limit } => Self::CatalogTooLarge {
+                path: path.into(),
+                limit,
+            },
+            LoaderError::NotARegularFile(path) => Self::NotARegularFile(path.into()),
+            error => Self::Catalog(error),
         }
     }
 
@@ -66,6 +90,8 @@ impl ProjectDiagnostic {
         match self {
             Self::Document { path, .. }
             | Self::HeaderBeyondLimit { path, .. }
+            | Self::CatalogTooLarge { path, .. }
+            | Self::NotARegularFile(path)
             | Self::CatalogEntry { path, .. } => Some(path),
             Self::Folder(error) | Self::IgnoreFile(error) | Self::Catalog(error) => error.path(),
         }
@@ -77,7 +103,9 @@ impl ProjectDiagnostic {
             Self::Document { .. }
             | Self::HeaderBeyondLimit { .. }
             | Self::Folder(_)
-            | Self::Catalog(_) => true,
+            | Self::Catalog(_)
+            | Self::CatalogTooLarge { .. }
+            | Self::NotARegularFile(_) => true,
             Self::CatalogEntry { ontology, .. } => ontology == wanted,
             Self::IgnoreFile(_) => false,
         }

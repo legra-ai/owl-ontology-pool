@@ -19,10 +19,12 @@ mod rdf;
 mod refusals;
 #[cfg(feature = "rdf-mapping")]
 mod refused_statement;
+mod regular_file;
 mod stamp;
 mod summary;
 mod syntax;
 
+pub(crate) use document_file::DocumentFile;
 pub use error::LoaderError;
 pub use header_limit::HeaderLimit;
 pub use items::DocumentItems;
@@ -32,3 +34,4 @@ pub(crate) use name::DocumentName;
 pub use refusals::{MappingRefusals, RefusalTally};
 #[cfg(feature = "rdf-mapping")]
 pub use refused_statement::{RefusalKind, RefusalObserver, RefusedStatement};
+pub(crate) use regular_file::RegularFile;

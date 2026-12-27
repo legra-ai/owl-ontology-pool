@@ -9,9 +9,9 @@ use std::{
 };
 
 use owl_structural_model::{ByteDigest, DigestAlgorithm};
-use tokio::{fs::File, io::AsyncReadExt};
+use tokio::io::AsyncReadExt;
 
-use super::{LoaderError, stamp::FileStamp};
+use super::{LoaderError, regular_file::RegularFile, stamp::FileStamp};
 
 /// The bytes read per step while hashing.
 const CHUNK_BYTES: usize = 64 * 1024;
@@ -21,9 +21,7 @@ pub(super) struct FileDigest;
 
 impl FileDigest {
     pub(super) async fn of(path: &Path) -> Result<ByteDigest, LoaderError> {
-        let mut file = File::open(path)
-            .await
-            .map_err(|error| LoaderError::io(path, error))?;
+        let mut file = RegularFile::open(path).await?;
         let mut hasher = blake3::Hasher::new();
         // bounded: one fixed-size chunk.
         let mut chunk = vec![0; CHUNK_BYTES];
