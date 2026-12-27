@@ -19,7 +19,7 @@ use super::{
     DocumentItems, FileLocation, LoaderError, MappingRefusals, fingerprint::FileDigests,
     summary::StreamedSummary,
 };
-use crate::{ProjectOntologies, XmlCatalog};
+use crate::{NoLocator, OntologyLocator, ProjectOntologies, XmlCatalog};
 
 /// An [`OntologyLoader`] over local files.
 ///
@@ -34,6 +34,9 @@ use crate::{ProjectOntologies, XmlCatalog};
 /// document declares it and some could not be read, the error is
 /// [`LoaderError::NotFoundAmongUnreadable`], which names them.
 ///
+/// `L` is a further place to look, asked last; see
+/// [`LocalLoaderBuilder::locator`].
+///
 /// Documents are decoded by the codecs enabled as Cargo features:
 /// `rdf-xml`, `turtle` (also N-Triples), `json-ld`, `owl-functional` and
 /// `owl-xml`. A document is fingerprinted by the BLAKE3 digest of its
@@ -41,20 +44,22 @@ use crate::{ProjectOntologies, XmlCatalog};
 /// Unix) inode or status-change time changed since a settled digest. The RDF syntaxes type entities with the document's own
 /// declarations and those of the declaration context.
 #[derive(Debug)]
-pub struct LocalLoader {
+pub struct LocalLoader<L = NoLocator> {
     catalogs: Vec<XmlCatalog>,
     // bounded: the projects and folders the caller names.
     projects: Vec<ProjectOntologies>,
     refusals: MappingRefusals,
     digests: FileDigests,
+    locator: L,
 }
 
 /// Configures a [`LocalLoader`].
 #[derive(Debug, Default)]
-pub struct LocalLoaderBuilder {
+pub struct LocalLoaderBuilder<L = NoLocator> {
     catalogs: Vec<XmlCatalog>,
     projects: Vec<ProjectOntologies>,
     refusals: MappingRefusals,
+    locator: L,
 }
 
 impl LocalLoader {
@@ -64,14 +69,6 @@ impl LocalLoader {
         LocalLoaderBuilder::default()
     }
 
-    pub(super) fn catalogs(&self) -> impl Iterator<Item = &XmlCatalog> {
-        self.catalogs.iter()
-    }
-
-    pub(super) fn projects(&self) -> impl Iterator<Item = &ProjectOntologies> {
-        self.projects.iter()
-    }
-
     /// The source for a local file, with its syntax detected.
     pub(crate) async fn source_of(path: &Path) -> Result<Option<DocumentSource>, LoaderError> {
         let Some(syntax) = super::syntax::SyntaxSniffer::detect(path).await? else {
@@ -79,6 +76,20 @@ impl LocalLoader {
         };
         let location = FileLocation::try_from_path(path)?.location()?;
         Ok(Some(DocumentSource::new(location, syntax)))
+    }
+}
+
+impl<L> LocalLoader<L> {
+    pub(super) fn locator(&self) -> &L {
+        &self.locator
+    }
+
+    pub(super) fn catalogs(&self) -> impl Iterator<Item = &XmlCatalog> {
+        self.catalogs.iter()
+    }
+
+    pub(super) fn projects(&self) -> impl Iterator<Item = &ProjectOntologies> {
+        self.projects.iter()
     }
 
     /// Decode `source` under `declarations`, which only the RDF syntaxes
@@ -144,7 +155,25 @@ impl LocalLoader {
     }
 }
 
-impl LocalLoaderBuilder {
+impl<L> LocalLoaderBuilder<L> {
+    /// Ask `locator` for an import that no local place knows, instead of an
+    /// earlier locator. It is not asked about `file:` IRIs.
+    ///
+    /// The loader reads files, so the locator must name `file:` locations,
+    /// for instance of copies it keeps; another location is
+    /// [`LoaderError::NotAFile`]. If the locator fails, the import fails with
+    /// [`LoaderError::Locator`]. If it offers several documents, that is an
+    /// [`LoaderError::AmbiguousImport`].
+    #[must_use]
+    pub fn locator<M: OntologyLocator>(self, locator: M) -> LocalLoaderBuilder<M> {
+        LocalLoaderBuilder {
+            catalogs: self.catalogs,
+            projects: self.projects,
+            refusals: self.refusals,
+            locator,
+        }
+    }
+
     /// Resolve imports through `catalog`, after earlier catalogs.
     #[must_use]
     pub fn catalog(mut self, catalog: XmlCatalog) -> Self {
@@ -179,17 +208,18 @@ impl LocalLoaderBuilder {
 
     /// The configured loader.
     #[must_use]
-    pub fn build(self) -> LocalLoader {
+    pub fn build(self) -> LocalLoader<L> {
         LocalLoader {
             catalogs: self.catalogs,
             projects: self.projects,
             refusals: self.refusals,
             digests: FileDigests::default(),
+            locator: self.locator,
         }
     }
 }
 
-impl OntologyLoader for LocalLoader {
+impl<L: OntologyLocator> OntologyLoader for LocalLoader<L> {
     type Error = LoaderError;
     type Fingerprint = SourceFingerprint;
     type Declarations = DeclarationFacts;

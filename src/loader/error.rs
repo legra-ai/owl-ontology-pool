@@ -11,6 +11,7 @@ use async_fs_io::FsError;
 use owl_structural_model::{DocumentLocation, DocumentSyntax, ImportIri};
 
 use super::HeaderLimit;
+use crate::{ProjectDiagnostic, ProjectScan};
 
 /// A boxed codec or mapping error, keeping its source chain.
 type Cause = Box<dyn Error + Send + Sync>;
@@ -58,8 +59,8 @@ pub enum LoaderError {
     /// This build has no codec for the syntax.
     #[error("no loader for {0:?} documents in this build; enable its Cargo feature")]
     UnsupportedSyntax(DocumentSyntax),
-    /// Several documents in the loader's directories declare the import
-    /// IRI, and none was pinned. The loader never chooses silently.
+    /// Several documents declare the import IRI, or a locator offers several
+    /// for it, and none was pinned. The loader never chooses silently.
     #[error("{import} names several documents: {candidates:?}")]
     AmbiguousImport {
         /// The import.
@@ -75,6 +76,16 @@ pub enum LoaderError {
         import: Box<ImportIri>,
         /// The files and folders that could not be read.
         unreadable: Vec<PathBuf>,
+    },
+    /// No local place knows the import, and the further
+    /// [`OntologyLocator`](crate::OntologyLocator) could not be searched.
+    #[error("searching for {import} failed: {source}")]
+    Locator {
+        /// The import.
+        import: Box<ImportIri>,
+        /// The locator's error.
+        #[source]
+        source: Cause,
     },
     /// The document declares no ontology, or more than one.
     #[error("{location}: {reason}")]
@@ -128,6 +139,36 @@ impl LoaderError {
             | Self::NotARegularFile(path)
             | Self::UnknownSyntax(path) => Some(path),
             _ => None,
+        }
+    }
+
+    /// Why `import`, found in none of `scans`, may be there all the same; none
+    /// if they were read completely.
+    pub(crate) fn not_found<'a>(
+        import: &ImportIri,
+        scans: impl IntoIterator<Item = &'a ProjectScan>,
+    ) -> Option<Self> {
+        // bounded: one path per file or folder that could not be read.
+        let mut unreadable: Vec<PathBuf> = scans
+            .into_iter()
+            .flat_map(ProjectScan::diagnostics)
+            .filter(|diagnostic| diagnostic.may_hide(import))
+            .filter_map(ProjectDiagnostic::path)
+            .map(Path::to_path_buf)
+            .collect();
+        unreadable.sort_unstable();
+        unreadable.dedup();
+        (!unreadable.is_empty()).then(|| Self::NotFoundAmongUnreadable {
+            import: Box::new(import.clone()),
+            unreadable,
+        })
+    }
+
+    pub(crate) fn ambiguous(import: &ImportIri, mut candidates: Vec<PathBuf>) -> Self {
+        candidates.sort_unstable();
+        Self::AmbiguousImport {
+            import: Box::new(import.clone()),
+            candidates,
         }
     }
 

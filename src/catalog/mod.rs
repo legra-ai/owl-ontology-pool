@@ -2,6 +2,7 @@
 
 mod entry;
 mod file;
+mod locator;
 mod xml_catalog;
 
 pub(crate) use entry::CatalogEntry;

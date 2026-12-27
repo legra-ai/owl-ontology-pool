@@ -5,6 +5,7 @@ mod catalog;
 mod digest;
 #[cfg(feature = "local-files")]
 mod loader;
+mod locator;
 mod pool;
 #[cfg(feature = "local-files")]
 mod project;
@@ -20,6 +21,7 @@ pub use loader::{
 };
 #[cfg(feature = "rdf-mapping")]
 pub use loader::{RefusalKind, RefusalObserver, RefusedStatement};
+pub use locator::{NoLocator, OntologyCandidate, OntologyLocator};
 pub use owl_structural_model::{ApproxBytes, MemoryBudget};
 pub use pool::{
     ContentKey, ContentPool, ContentReport, ContextIdentity, FaultResponse, ForeignDeclarations,

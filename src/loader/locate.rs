@@ -1,33 +1,67 @@
-//! Mapping an import IRI to one local document.
+//! Mapping an import IRI to one document.
 
-use std::{
-    io::ErrorKind,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{io::ErrorKind, path::Path, sync::Arc};
 
 use owl_structural_model::{DocumentLocation, DocumentSource, ImportIri};
 
 use super::{FileLocation, LoaderError, LocalLoader};
-use crate::{ProjectDiagnostic, ProjectScan, RegisteredOntology};
+use crate::{OntologyLocator, ProjectScan, RegisteredOntology};
 
-impl LocalLoader {
-    /// A `file:` IRI, then the catalogs, then the projects.
+impl<L: OntologyLocator> LocalLoader<L> {
+    /// A `file:` IRI, then the catalogs, then the projects, then the further
+    /// locator.
     pub(super) async fn find(
         &self,
         import: &ImportIri,
     ) -> Result<Option<DocumentSource>, LoaderError> {
-        if let Some(path) = Self::named_file(import).await? {
-            return Self::source_of(&path).await;
+        let location = DocumentLocation::new(import.iri().clone());
+        let file = FileLocation::try_from_location(&location).ok();
+        if let Some(file) = &file
+            && Self::is_file(file.path()).await?
+        {
+            return LocalLoader::source_of(file.path()).await;
         }
-        let catalogued = self.catalogs().find_map(|catalog| catalog.resolve(import));
-        if let Some(path) = catalogued {
-            return match Self::source_of(path).await? {
-                Some(source) => Ok(Some(source)),
-                None => Err(LoaderError::UnknownSyntax(path.to_path_buf())),
-            };
+        for catalog in self.catalogs() {
+            if let Some(source) = catalog.source(import).await? {
+                return Ok(Some(source));
+            }
         }
-        self.find_declared(import).await
+        let missing = match self.find_declared(import).await {
+            Ok(Some(source)) => return Ok(Some(source)),
+            Ok(None) => None,
+            Err(error @ LoaderError::NotFoundAmongUnreadable { .. }) => Some(error),
+            Err(error) => return Err(error),
+        };
+        // Where a local file is concerns no other place.
+        if file.is_none()
+            && let Some(source) = self.find_further(import).await?
+        {
+            return Ok(Some(source));
+        }
+        missing.map_or(Ok(None), Err)
+    }
+
+    /// The single document of the further locator.
+    async fn find_further(
+        &self,
+        import: &ImportIri,
+    ) -> Result<Option<DocumentSource>, LoaderError> {
+        let found = self.locator().candidates(import).await;
+        let found = found.map_err(|error| LoaderError::Locator {
+            import: Box::new(import.clone()),
+            source: Box::new(error),
+        })?;
+        // bounded: the documents of one IRI.
+        let mut candidates = Vec::new();
+        for candidate in &found {
+            let file = FileLocation::try_from_location(candidate.source().location())?;
+            candidates.push(file.path().to_path_buf());
+        }
+        match found.as_slice() {
+            [] => Ok(None),
+            [only] => Ok(Some(only.source().clone())),
+            _ => Err(LoaderError::ambiguous(import, candidates)),
+        }
     }
 
     /// The single document for `import` in the projects: one that declares
@@ -45,33 +79,13 @@ impl LocalLoader {
         if found.is_empty() {
             found = Self::merged(&scans, import, ProjectScan::catalogued);
         }
-        // bounded: one path per file or folder that could not be read.
-        let mut unreadable: Vec<PathBuf> = scans
-            .iter()
-            .flat_map(|scan| scan.diagnostics())
-            .filter(|diagnostic| diagnostic.may_hide(import))
-            .filter_map(ProjectDiagnostic::path)
-            .map(Path::to_path_buf)
-            .collect();
         match found.as_slice() {
-            [] if unreadable.is_empty() => Ok(None),
-            [] => {
-                unreadable.sort_unstable();
-                unreadable.dedup();
-                Err(LoaderError::NotFoundAmongUnreadable {
-                    import: Box::new(import.clone()),
-                    unreadable,
-                })
-            }
+            [] => LoaderError::not_found(import, scans.iter().map(|scan| &**scan))
+                .map_or(Ok(None), Err),
             [only] => Ok(Some(only.source().clone())),
             several => {
-                let mut candidates: Vec<_> =
-                    several.iter().map(|it| it.path().to_path_buf()).collect();
-                candidates.sort_unstable();
-                Err(LoaderError::AmbiguousImport {
-                    import: Box::new(import.clone()),
-                    candidates,
-                })
+                let paths = several.iter().map(|it| it.path().to_path_buf());
+                Err(LoaderError::ambiguous(import, paths.collect()))
             }
         }
     }
@@ -101,20 +115,15 @@ impl LocalLoader {
         found
     }
 
-    /// The existing file a `file:` IRI names.
-    async fn named_file(import: &ImportIri) -> Result<Option<PathBuf>, LoaderError> {
-        let location = DocumentLocation::new(import.iri().clone());
-        let Ok(file) = FileLocation::try_from_location(&location) else {
-            return Ok(None);
-        };
-        match tokio::fs::metadata(file.path()).await {
-            Ok(metadata) => Ok(metadata.is_file().then(|| file.path().to_path_buf())),
+    async fn is_file(path: &Path) -> Result<bool, LoaderError> {
+        match tokio::fs::metadata(path).await {
+            Ok(metadata) => Ok(metadata.is_file()),
             Err(error)
                 if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
             {
-                Ok(None)
+                Ok(false)
             }
-            Err(error) => Err(LoaderError::io(file.path(), error)),
+            Err(error) => Err(LoaderError::io(path, error)),
         }
     }
 }
