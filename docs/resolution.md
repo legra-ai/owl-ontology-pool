@@ -128,13 +128,25 @@ The first step does *not* find an ontology:
 - that adds terms to the namespace of another ontology;
 - whose terms have no `#` or `/`, such as `urn:example:Order`.
 
-In the FIBO repository the first step finds the declaring document for 16,285
-of 16,729 declarations. Searching all 298 documents for one term took about
-2 seconds on a heavily loaded laptop.
+You notice this in one of two ways: there is no candidate, or
+`declared_kinds` of each candidate is empty. Then use `declaring_term`. It
+starts with the likely ontologies, so you can stop at the first answer.
 
-Use `declaring_term` for those. It starts with the likely ontologies, so you
-can stop at the first answer. Neither step says that the ontology a term
-belongs to declares it: an ontology may use a term without a declaration.
+The FIBO repository shows how often that happens. Its 298 documents hold
+16,729 declarations. For 16,285 the first step gives the document that holds
+the declaration. For the other 444:
+
+| Declarations | The first step gives |
+| --- | --- |
+| 241 | another document, which declares the term as well |
+| 201 | nothing |
+| 2 | a document that does not declare the term |
+
+Searching all 298 documents for one term took about 2 seconds on a heavily
+loaded laptop.
+
+Neither step says that the ontology a term belongs to declares it: an
+ontology may use a term without a declaration.
 
 ### Protégé catalogs in the project
 
