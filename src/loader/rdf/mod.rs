@@ -23,7 +23,9 @@ mod name;
 mod ontology_node;
 mod open;
 mod read;
+mod term;
 mod vocabulary;
 
 pub(super) use name::RdfName;
 pub(super) use open::RdfDocument;
+pub(super) use term::RdfTerm;

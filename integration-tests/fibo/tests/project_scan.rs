@@ -4,6 +4,7 @@
 
 use std::{path::Path, time::Instant};
 
+use futures_util::StreamExt;
 use owl_ontology_pool::{LocalLoader, ProjectOntologies};
 use owl_ontology_pool_fibo::{FiboRelease, PeakRss};
 use owl_structural_model::OntologyLoader;
@@ -45,12 +46,51 @@ async fn a_scan_finds_every_fibo_ontology_under_its_name() {
     );
     let loader = LocalLoader::builder().build();
     let started = Instant::now();
+    let (mut declarations, mut by_namespace) = (0, 0);
+    // The declarations whose document the namespace does not name.
+    let mut missed = Vec::new();
     for ontology in scan.ontologies() {
         let summary = loader.summarize(ontology.source()).await.expect("document");
-        assert_eq!(summary.header().id(), ontology.id(), "{ontology:?}");
+        let (header, declared) = summary.into_parts();
+        assert_eq!(header.id(), ontology.id(), "{ontology:?}");
+        for (term, _) in declared.iter() {
+            declarations += 1;
+            if scan.candidates_for_term(term).any(|it| it == ontology) {
+                by_namespace += 1;
+            } else {
+                missed.push(term.clone());
+            }
+        }
     }
     println!(
-        "complete read of the same documents {:?}",
+        "complete read {:?}; of {declarations} declarations {by_namespace} are found by the namespace",
+        started.elapsed()
+    );
+    let (mut unknown, mut also_declared, mut only_named) = (0, 0, 0);
+    for term in &missed {
+        let mut kinds = Vec::new();
+        for candidate in scan.candidates_for_term(term) {
+            kinds.push(candidate.declared_kinds(term).await.expect("document"));
+        }
+        match kinds.as_slice() {
+            [] => unknown += 1,
+            kinds if kinds.iter().any(|it| !it.is_empty()) => also_declared += 1,
+            _ => only_named += 1,
+        }
+    }
+    println!(
+        "of the other {}: {unknown} without a candidate, {also_declared} with a candidate that \
+         declares the term too, {only_named} with candidates that do not",
+        missed.len()
+    );
+    let term = missed
+        .pop()
+        .expect("FIBO declares terms of other namespaces");
+    let started = Instant::now();
+    let found = scan.declaring_term(&term).collect::<Vec<_>>().await;
+    assert!(!found.is_empty() && found.iter().all(Result::is_ok));
+    println!(
+        "search of every document for one term {:?}",
         started.elapsed()
     );
 }

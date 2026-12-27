@@ -97,6 +97,57 @@ because one of them may be the missing ontology.
 order of their paths. A caller that needs one fact can accept it when they
 agree. An import needs one document, so there it is an error, see below.
 
+### Which ontology defines this term?
+
+Often a file uses a term and leaves out the import on purpose, for instance
+to avoid a circular dependency. The term's own IRI then helps:
+
+```rust,ignore
+let scan = project.scan().await?;
+// https://example.org/shop#isPlayedBy: is it an object or a data property?
+for ontology in scan.candidates_for_term(&term) {
+    println!("{}: {:?}", ontology.path().display(), ontology.declared_kinds(&term).await?);
+}
+```
+
+| Step | Finds | Costs |
+| --- | --- | --- |
+| `ProjectScan::candidates_for_term` | Ontologies whose IRI, version IRI or name in a catalog is the term's namespace | No file is read: two lookups in memory |
+| `RegisteredOntology::declared_kinds` | What one ontology declares the term as | One document is read to its end |
+| `ProjectScan::declaring_term` | Every ontology that declares the term, whatever its name | A stream: documents are read one after another as you pull, all of them if you read it to the end |
+
+The **namespace** is the term's IRI up to the `#`, or without one up to the
+last `/`. An ontology matches if its IRI is the namespace with or without
+that last character: `https://example.org/shop#`, then
+`https://example.org/shop`.
+
+The first step does *not* find an ontology:
+
+- that is named differently from its terms. The OBO ontologies are the best
+  known case: `.../obo/BFO_0000001` is defined in `.../obo/bfo.owl`;
+- that adds terms to the namespace of another ontology;
+- whose terms have no `#` or `/`, such as `urn:example:Order`.
+
+You notice this in one of two ways: there is no candidate, or
+`declared_kinds` of each candidate is empty. Then use `declaring_term`. It
+starts with the likely ontologies, so you can stop at the first answer.
+
+The FIBO repository shows how often that happens. Its 298 documents hold
+16,729 declarations. For 16,285 the first step gives the document that holds
+the declaration. For the other 444:
+
+| Declarations | The first step gives |
+| --- | --- |
+| 241 | another document, which declares the term as well |
+| 201 | nothing |
+| 2 | a document that does not declare the term |
+
+Searching all 298 documents for one term took about 2 seconds on a heavily
+loaded laptop.
+
+Neither step says that the ontology a term belongs to declares it: an
+ontology may use a term without a declaration.
+
 ### Protégé catalogs in the project
 
 You need no catalog. If the scan meets files called `catalog-v001.xml`, it

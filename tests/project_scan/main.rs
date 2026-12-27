@@ -15,6 +15,7 @@ mod rdf;
 mod refresh;
 #[cfg(unix)]
 mod special_files;
+mod terms;
 
 use std::path::Path;
 

@@ -9,6 +9,8 @@ mod read_catalogs;
 mod registered;
 mod scan;
 mod scanner;
+mod term;
+mod term_namespace;
 mod walk;
 
 pub use diagnostic::ProjectDiagnostic;
