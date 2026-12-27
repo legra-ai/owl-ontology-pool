@@ -31,9 +31,14 @@ impl Fixture {
 
     /// Write `text` to `relative`, creating directories.
     pub fn write(&self, relative: &str, text: &str) -> PathBuf {
+        self.write_bytes(relative, text.as_bytes())
+    }
+
+    /// Write `bytes` to `relative`, creating directories.
+    pub fn write_bytes(&self, relative: &str, bytes: &[u8]) -> PathBuf {
         let path = self.dir.path().join(relative);
         std::fs::create_dir_all(path.parent().expect("parent")).expect("directories");
-        std::fs::write(&path, text).expect("fixture file");
+        std::fs::write(&path, bytes).expect("fixture file");
         path
     }
 

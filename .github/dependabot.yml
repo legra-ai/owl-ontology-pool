@@ -1,0 +1,61 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: "2 16 * * *"
+      timezone: Etc/UTC
+    # Our own crates do not wait the three days that others do.
+    cooldown:
+      default-days: 3
+      exclude:
+        - async-fs-io
+        - datalog-structural-model
+        - 'iri-*'
+        - memory-budget
+        - 'owl-*'
+        - 'rdf-*'
+        - rhusky
+        - sort-governor
+        - xml-input
+        - xsd-datatypes
+    allow:
+      - dependency-type: all
+    groups:
+      # They share the types of the structural models, and each 0.0.x version
+      # is incompatible to Cargo, so they are updated together.
+      codecs:
+        patterns:
+          - 'owl-*'
+          - 'rdf-*'
+          - iri-rfc3987
+      compatible:
+        update-types: [minor, patch]
+        patterns: ['*']
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+    commit-message:
+      prefix: build
+      include: scope
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: "2 16 * * *"
+      timezone: Etc/UTC
+    groups:
+      shared-policy:
+        applies-to: version-updates
+        patterns: ["legra-ai/github-actions*"]
+      compatible-updates:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      security-updates:
+        applies-to: security-updates
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+      include: scope
