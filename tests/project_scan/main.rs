@@ -10,6 +10,7 @@ mod folders;
 #[cfg(unix)]
 mod links;
 mod loading;
+mod locators;
 #[cfg(all(feature = "rdf-xml", feature = "turtle"))]
 mod rdf;
 mod refresh;

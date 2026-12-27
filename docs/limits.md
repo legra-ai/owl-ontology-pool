@@ -20,7 +20,8 @@ permalink: /limits/
 ## What it does not do
 
 - **No network.** Imports are found only through `file:` IRIs, catalogs,
-  projects and directories. Nothing is downloaded.
+  projects, directories and an `OntologyLocator` you may add. This crate
+  downloads nothing.
 - **No reasoning or validation.** It hands you ontology annotations and
   axioms; what you do with them is up to you. [`owl-profile-validator`](https://github.com/legra-ai/owl-profile-validator)
   checks profiles.

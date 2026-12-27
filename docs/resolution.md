@@ -29,6 +29,8 @@ permalink: /resolution/
 3. **Projects and directories**: the loader looks up which file declares
    the IRI as its ontology IRI or version IRI. It knows that from a scan of
    the files, made on first use. The next section describes it.
+4. **A further place of your own**, if you plug one in
+   ([below](#adding-another-place-to-look)).
 
 The file's format is told from its extension, and for `.rdf`, `.owl` and
 `.xml` from its first bytes. See [File formats](formats.md).
@@ -183,6 +185,61 @@ pipe: it is passed over, and the search goes on.
 
 `ProjectScan::choice` gives the one document these rules lead to;
 `candidates` still gives all of them.
+
+## Adding another place to look
+
+Are some of your ontologies kept elsewhere, for instance in a shared folder
+with its own index? Implement `OntologyLocator`, which has one method, and
+give it to the loader:
+
+```rust,ignore
+impl OntologyLocator for TeamLibrary {
+    type Error = LibraryError;
+
+    async fn candidates(&self, ontology: &ImportIri) -> Result<Vec<OntologyCandidate>, LibraryError> {
+        let copies = self.copies_of(ontology).await?;
+        Ok(copies.into_iter().map(OntologyCandidate::new).collect())
+    }
+}
+
+let substitutions = Substitutions::default();
+let loader = LocalLoader::builder()
+    .project(project)
+    .locator(library, substitutions.clone())
+    .build();
+```
+
+- **Local places come first.** The loader asks your locator only for an IRI
+  that no catalog and no project knows, and never for a `file:` IRI.
+- **It says where, it does not read.** `LocalLoader` reads files, so name the
+  `file:` location of a copy. If your documents are no files, write an
+  `OntologyLoader` of your own instead ([Reusing the pool](reuse.md)).
+- **A failure is an error, never an empty list.** An import that could not be
+  searched for is `LoaderError::Locator`, not a missing import.
+- **Return the documents of the one IRI you are asked about.** If you keep
+  many versions, decide which of them you offer for the ontology IRI; more
+  than one is `AmbiguousImport`.
+
+**What if a local file is broken?** The loader cannot know which ontology is
+in a file it cannot read. If your locator knows the import, the import
+succeeds. One broken file would otherwise stop every import that is only
+known elsewhere, although it most likely has nothing to do with them. But the
+file may hold that very ontology, perhaps in a newer version, so the loader
+tells you:
+
+```rust,ignore
+for substitution in substitutions.made() {
+    let files: Vec<_> = substitution.unreadable().collect();
+    eprintln!("{} was taken from elsewhere; it may be in {files:?}", substitution.import());
+}
+```
+
+`locator` asks for the `Substitutions` so that you cannot overlook them. If
+your locator does not know the import either, it fails with
+`NotFoundAmongUnreadable`, as without a locator.
+
+`ProjectOntologies` and `XmlCatalog` are locators too, so your own code can
+treat all places alike. The trait itself needs none of the Cargo features.
 
 ## Choosing a version
 

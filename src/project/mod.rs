@@ -4,6 +4,7 @@ mod catalogs;
 mod diagnostic;
 mod folder;
 mod ignored;
+mod locator;
 mod ontologies;
 mod read_catalogs;
 mod registered;
