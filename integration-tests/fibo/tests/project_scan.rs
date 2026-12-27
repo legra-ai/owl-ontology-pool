@@ -4,6 +4,7 @@
 
 use std::{path::Path, time::Instant};
 
+use futures_util::StreamExt;
 use owl_ontology_pool::{LocalLoader, ProjectOntologies};
 use owl_ontology_pool_fibo::{FiboRelease, PeakRss};
 use owl_structural_model::OntologyLoader;
@@ -45,12 +46,28 @@ async fn a_scan_finds_every_fibo_ontology_under_its_name() {
     );
     let loader = LocalLoader::builder().build();
     let started = Instant::now();
+    let (mut terms, mut by_namespace) = (0, 0);
+    let mut last = None;
     for ontology in scan.ontologies() {
         let summary = loader.summarize(ontology.source()).await.expect("document");
-        assert_eq!(summary.header().id(), ontology.id(), "{ontology:?}");
+        let (header, declarations) = summary.into_parts();
+        assert_eq!(header.id(), ontology.id(), "{ontology:?}");
+        for (term, _) in declarations.iter() {
+            terms += 1;
+            by_namespace += usize::from(scan.candidates_for_term(term).any(|it| it == ontology));
+            last = Some(term.clone());
+        }
     }
     println!(
-        "complete read of the same documents {:?}",
+        "complete read {:?}; of {terms} declarations {by_namespace} are found by the namespace",
+        started.elapsed()
+    );
+    let term = last.expect("FIBO declares terms");
+    let started = Instant::now();
+    let found = scan.declaring_term(&term).collect::<Vec<_>>().await;
+    assert!(!found.is_empty() && found.iter().all(Result::is_ok));
+    println!(
+        "search of every document for one term {:?}",
         started.elapsed()
     );
 }

@@ -23,6 +23,7 @@ mod regular_file;
 mod stamp;
 mod summary;
 mod syntax;
+mod term_declarations;
 
 pub(crate) use document_file::DocumentFile;
 pub use error::LoaderError;
@@ -35,3 +36,4 @@ pub use refusals::{MappingRefusals, RefusalTally};
 #[cfg(feature = "rdf-mapping")]
 pub use refused_statement::{RefusalKind, RefusalObserver, RefusedStatement};
 pub(crate) use regular_file::RegularFile;
+pub(crate) use term_declarations::TermDeclarations;
