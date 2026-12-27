@@ -12,21 +12,22 @@ use owl_structural_model::{
     DeclarationContext, DeclarationFacts, DocumentSource, DocumentSummary, ImportIri,
     NoDeclarations, OntologyLoader, OpenedDocument, SourceFingerprint,
 };
-use tokio::sync::OnceCell;
 
 use super::{
-    DocumentItems, FileLocation, LoaderError, MappingRefusals, directory::DirectoryIndex,
-    fingerprint::FileDigests, summary::StreamedSummary,
+    DocumentItems, FileLocation, LoaderError, MappingRefusals, fingerprint::FileDigests,
+    summary::StreamedSummary,
 };
-use crate::XmlCatalog;
+use crate::{ProjectOntologies, XmlCatalog};
 
 /// An [`OntologyLoader`] over local files.
 ///
 /// It locates an import IRI, in this order, as a `file:` IRI naming an
 /// existing file, through its XML catalogs (first entry wins), then by the
-/// ontology and version IRIs that documents in its directories declare.
-/// A directory IRI declared by several documents is an
-/// [`LoaderError::AmbiguousImport`]; pin a version IRI instead.
+/// ontology and version IRIs that the documents of its projects and
+/// directories declare. An IRI declared by several documents there is an
+/// [`LoaderError::AmbiguousImport`]; pin a version IRI instead. If no
+/// document declares it and some could not be read, the error is
+/// [`LoaderError::NotFoundAmongUnreadable`], which names them.
 ///
 /// Documents are decoded by the codecs enabled as Cargo features:
 /// `rdf-xml`, `turtle` (also N-Triples), `json-ld`, `owl-functional` and
@@ -37,8 +38,8 @@ use crate::XmlCatalog;
 #[derive(Debug)]
 pub struct LocalLoader {
     catalogs: Vec<XmlCatalog>,
-    directories: Vec<PathBuf>,
-    index: OnceCell<DirectoryIndex>,
+    // bounded: the projects and folders the caller names.
+    projects: Vec<ProjectOntologies>,
     refusals: MappingRefusals,
     digests: FileDigests,
 }
@@ -47,7 +48,7 @@ pub struct LocalLoader {
 #[derive(Debug, Default)]
 pub struct LocalLoaderBuilder {
     catalogs: Vec<XmlCatalog>,
-    directories: Vec<PathBuf>,
+    projects: Vec<ProjectOntologies>,
     refusals: MappingRefusals,
 }
 
@@ -62,14 +63,12 @@ impl LocalLoader {
         self.catalogs.iter()
     }
 
-    pub(super) async fn index(&self) -> Result<&DirectoryIndex, LoaderError> {
-        self.index
-            .get_or_try_init(|| DirectoryIndex::scan(self, &self.directories))
-            .await
+    pub(super) fn projects(&self) -> impl Iterator<Item = &ProjectOntologies> {
+        self.projects.iter()
     }
 
     /// The source for a local file, with its syntax detected.
-    pub(super) async fn source_of(path: &Path) -> Result<Option<DocumentSource>, LoaderError> {
+    pub(crate) async fn source_of(path: &Path) -> Result<Option<DocumentSource>, LoaderError> {
         let Some(syntax) = super::syntax::SyntaxSniffer::detect(path).await? else {
             return Ok(None);
         };
@@ -139,10 +138,19 @@ impl LocalLoaderBuilder {
     }
 
     /// Resolve imports by the ontology and version IRIs declared by the
-    /// documents under `directory`, searched recursively.
+    /// documents under `directory`, searched recursively: the same as
+    /// [`project`](Self::project) with [`ProjectOntologies::within`].
     #[must_use]
-    pub fn directory(mut self, directory: impl Into<PathBuf>) -> Self {
-        self.directories.push(directory.into());
+    pub fn directory(self, directory: impl Into<PathBuf>) -> Self {
+        self.project(ProjectOntologies::within(directory))
+    }
+
+    /// Resolve imports by the ontology and version IRIs declared by the
+    /// documents of `project`. Clones of one [`ProjectOntologies`] share one
+    /// scan, also between loaders.
+    #[must_use]
+    pub fn project(mut self, project: ProjectOntologies) -> Self {
+        self.projects.push(project);
         self
     }
 
@@ -159,8 +167,7 @@ impl LocalLoaderBuilder {
     pub fn build(self) -> LocalLoader {
         LocalLoader {
             catalogs: self.catalogs,
-            directories: self.directories,
-            index: OnceCell::new(),
+            projects: self.projects,
             refusals: self.refusals,
             digests: FileDigests::default(),
         }

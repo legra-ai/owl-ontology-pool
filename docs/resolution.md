@@ -26,17 +26,78 @@ permalink: /resolution/
    percent-encoded in a URI (`my%20file.rdf`); a plain path with spaces is
    accepted too. `nextCatalog` chains to further catalogs (up to 16 deep). Earlier entries
    win.
-3. **Directories**: on first use the loader reads the header of every
-   recognised document under its directories, recursively, and indexes the
-   ontology IRI and version IRI each one declares.
+3. **Projects and directories**: the loader looks up which file declares
+   the IRI as its ontology IRI or version IRI. It knows that from a scan of
+   the files, made on first use. The next section describes it.
 
 The file's format is told from its extension, and for `.rdf`, `.owl` and
 `.xml` from its first bytes. See [File formats](formats.md).
 
+## Finding the ontologies of a project
+
+Most of the time you do not have to say where the ontologies are. Give the
+file you work on, and its project is searched:
+
+```rust,ignore
+let project = ProjectOntologies::of("shop/orders.ttl".as_ref()).await?;
+for ontology in project.scan().await?.candidates(&import) {
+    println!("{}", ontology.path().display());
+}
+// or let a loader resolve imports with it
+let loader = LocalLoader::builder().project(project.clone()).build();
+```
+
+**Which folder.** The project is the nearest folder above the file that
+holds `.git` (a folder, or a file as in a Git worktree). Without one, it is
+the file's own folder and what is below it. Nothing else on the disk is read.
+
+**Which files.** Every file with an extension of a [known
+format](formats.md), except:
+
+- what `.gitignore` files exclude, nested ones and `!` patterns included.
+  Other ignore settings of Git, such as `.git/info/exclude`, do not count;
+- files and folders whose name starts with a dot;
+- symbolic links, so a loop of links cannot trap the scan.
+
+A folder you name is always searched, even if a rule from outside excludes
+it: people keep downloaded ontologies in ignored folders such as `target/`.
+For `ProjectOntologies::within(folder)` and `LocalLoaderBuilder::directory`
+only the rules *inside* that folder count. The same holds for the folder of
+the file you give to `ProjectOntologies::of`: if the project's rules leave
+it out, it is searched as well.
+
+**What is read.** Each file is read as far as its ontology header, which is
+at the top in practice. A file without an ontology, such as RDF data, is
+read to its end to know that. An RDF header must be in one place: a version
+IRI or a second ontology stated further down in the file is not noticed by
+the scan.
+
+For scale: the FIBO repository holds 298 ontology documents in 13 MB. On an
+Apple Silicon laptop under heavy load from other programs a scan took
+between 0.07 and 1.0 seconds and about 4 MiB of memory, and found each under
+the name a complete read gives. A complete read of the same documents took
+more than 4 seconds.
+
+**When.** At the first `scan()`, once. Clones of a `ProjectOntologies`
+share the result, which stays in memory; nothing is written. A program that
+runs for long, such as an editor's server, calls `refresh()` when files
+changed. Until that is done others get the earlier result, and a result you
+hold never changes. A `SessionRegistry` keeps what it resolved, so start a
+new one after a refresh.
+
+**What cannot be read** does not stop the scan. `ProjectScan::diagnostics`
+lists each file or folder with the reason. If an import is not found and
+such files exist, the error is `NotFoundAmongUnreadable` and names them,
+because one of them may be the missing ontology.
+
+**Several files with one IRI** are all returned by `candidates`, in the
+order of their paths. A caller that needs one fact can accept it when they
+agree. An import needs one document, so there it is an error, see below.
+
 ## Choosing a version
 
 The loader never silently picks one of several documents. If two documents
-in your directories declare the same imported IRI, locating it fails with
+in your projects or directories declare the same imported IRI, locating it fails with
 `AmbiguousImport`, listing both files. Choose one with a `VersionPin`:
 
 ```rust,ignore

@@ -8,7 +8,9 @@ use owl_structural_model::{
     OntologyHeader, OpenedDocument,
 };
 
-use super::{header::MappedHeader, mapping::MappedItems, read::GraphReader};
+use super::{
+    header::MappedHeader, index::DocumentIndexWriter, mapping::MappedItems, read::TripleReader,
+};
 use crate::{DocumentItems, LoaderError, MappingRefusals};
 
 /// One RDF document: its quad index, header and declarations.
@@ -26,7 +28,12 @@ impl RdfDocument {
         location: &DocumentLocation,
         syntax: DocumentSyntax,
     ) -> Result<Self, LoaderError> {
-        let (index, declarations) = GraphReader::new(path, location).read(syntax).await?;
+        let mut triples = TripleReader::open(path, location, syntax).await?;
+        let mut graph = DocumentIndexWriter::new(location);
+        while let Some(triple) = triples.next(location).await? {
+            graph.insert(triple)?;
+        }
+        let (index, declarations) = graph.finish()?;
         let header = MappedHeader::read(&index, location).await?;
         Ok(Self {
             index,

@@ -18,9 +18,17 @@ include = ["/src", "/tests", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICEN
 default = ["rdf-xml", "turtle", "json-ld", "owl-functional", "owl-xml"]
 # Derive `DocumentDigest` from a byte document's fingerprint (BLAKE3).
 byte-digest = ["dep:blake3"]
-# `LocalLoader`, `LocalLoaderBuilder`, `XmlCatalog`, `FileLocation` and
-# `LoaderError`: ontologies read from local files. Implied by every syntax.
-local-files = ["byte-digest", "dep:quick-xml", "dep:thiserror", "tokio/fs", "tokio/io-util"]
+# `LocalLoader`, `LocalLoaderBuilder`, `ProjectOntologies`, `XmlCatalog`,
+# `FileLocation` and `LoaderError`: ontologies read from local files. Implied by every syntax.
+local-files = [
+    "byte-digest",
+    "dep:async-fs-io",
+    "dep:ignore",
+    "dep:quick-xml",
+    "dep:thiserror",
+    "tokio/fs",
+    "tokio/io-util",
+]
 # RDF/XML documents, reversed to axioms by owl-rdf-mapping.
 rdf-xml = ["dep:rdf-xml-codec", "rdf-mapping"]
 # Turtle and N-Triples documents, reversed to axioms by owl-rdf-mapping.
@@ -35,10 +43,12 @@ owl-xml = ["local-files", "dep:owl-xml-codec"]
 rdf-mapping = ["local-files", "dep:owl-rdf-mapping", "dep:rdf-structural-model"]
 
 [dependencies]
+async-fs-io = { version = "0.2.24", optional = true }
 blake3 = { version = "1.8.9", optional = true }
 ciborium = "0.2.2"
 futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+ignore = { version = "0.4.35", optional = true }
 iri-rfc3987 = "0.3.22"
 owl-functional-codec = { version = "0.0.10", optional = true }
 owl-rdf-mapping = { version = "0.0.27", optional = true }

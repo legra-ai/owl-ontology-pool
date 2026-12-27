@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use async_fs_io::FsError;
 use owl_structural_model::{DocumentLocation, DocumentSyntax, ImportIri};
 
 /// A boxed codec or mapping error, keeping its source chain.
@@ -52,6 +53,15 @@ pub enum LoaderError {
         /// The matching files, in path order.
         candidates: Vec<PathBuf>,
     },
+    /// Nothing found declares the import, but some files of the searched
+    /// folders could not be read, and one of them may.
+    #[error("{import} was not found; {}", Self::unread(unreadable))]
+    NotFoundAmongUnreadable {
+        /// The import.
+        import: Box<ImportIri>,
+        /// The files and folders that could not be read.
+        unreadable: Vec<PathBuf>,
+    },
     /// The document declares no ontology, or more than one.
     #[error("{location}: {reason}")]
     Header {
@@ -81,6 +91,45 @@ pub enum LoaderError {
 }
 
 impl LoaderError {
+    /// The most paths one message names.
+    const NAMED: usize = 5;
+
+    /// The file or folder that could not be read, for a failure of one.
+    #[must_use]
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Io { path, .. } | Self::Catalog { path, .. } | Self::UnknownSyntax(path) => {
+                Some(path)
+            }
+            _ => None,
+        }
+    }
+
+    fn unread(paths: &[PathBuf]) -> String {
+        let named: Vec<_> = paths
+            .iter()
+            .take(Self::NAMED)
+            .map(|path| path.display().to_string())
+            .collect();
+        let more = match paths.len().saturating_sub(Self::NAMED) {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        format!(
+            "it may be in what could not be read: {}{more}",
+            named.join(", ")
+        )
+    }
+
+    /// A failure of the file system functions, with its kind.
+    pub(crate) fn file_system(path: &Path, error: FsError) -> Self {
+        let source = match error {
+            FsError::Io { source, .. } => source,
+            other => io::Error::new(other.kind().unwrap_or(io::ErrorKind::InvalidData), other),
+        };
+        Self::io(path, source)
+    }
+
     pub(crate) fn io(path: &Path, source: io::Error) -> Self {
         Self::Io {
             path: path.to_path_buf(),

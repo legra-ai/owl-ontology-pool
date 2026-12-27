@@ -1,15 +1,14 @@
-//! Reading one RDF document's triples into its quad index.
+//! Reading the triples of one RDF document.
 
 use std::{num::NonZeroUsize, path::Path};
 
 use owl_structural_model::{DocumentLocation, DocumentSyntax};
+use rdf_structural_model::Triple;
 use tokio::{fs::File, io::BufReader};
 
-use owl_rdf_mapping::index::MemoryQuadIndex;
-use owl_structural_model::DeclarationFacts;
-
-use super::index::DocumentIndexWriter;
 use crate::LoaderError;
+
+type Source = BufReader<File>;
 
 /// The largest token of a text syntax.
 #[cfg(feature = "turtle")]
@@ -18,119 +17,123 @@ const TOKEN_BYTES: NonZeroUsize = NonZeroUsize::new(1 << 20).expect("nonzero");
 #[cfg(feature = "turtle")]
 const PREFIXES: usize = 4096;
 
-/// Reads the default-graph triples of one RDF document into its index.
-pub(super) struct GraphReader<'a> {
-    path: &'a Path,
-    location: &'a DocumentLocation,
+/// The default-graph triples of one RDF document, read one at a time.
+pub(super) enum TripleReader {
+    #[cfg(feature = "rdf-xml")]
+    RdfXml(Box<rdf_xml_codec::RdfXmlReader<Source>>),
+    #[cfg(feature = "turtle")]
+    Turtle(Box<rdf_turtle_codec::TurtleReader<Source>>),
+    #[cfg(feature = "json-ld")]
+    JsonLd(Box<rdf_jsonld_codec::JsonLdReader<Source>>),
 }
 
-impl<'a> GraphReader<'a> {
-    pub(super) fn new(path: &'a Path, location: &'a DocumentLocation) -> Self {
-        Self { path, location }
-    }
-
-    /// The document's index and declarations, read with the codec of
-    /// `syntax`.
-    pub(super) async fn read(
-        &self,
+impl TripleReader {
+    /// Open the document at `path` with the codec of `syntax`.
+    pub(super) async fn open(
+        path: &Path,
+        location: &DocumentLocation,
         syntax: DocumentSyntax,
-    ) -> Result<(MemoryQuadIndex, DeclarationFacts), LoaderError> {
+    ) -> Result<Self, LoaderError> {
         match syntax {
             #[cfg(feature = "rdf-xml")]
-            DocumentSyntax::RdfXml => self.rdf_xml().await,
+            DocumentSyntax::RdfXml => Self::rdf_xml(path, location).await,
             #[cfg(feature = "turtle")]
-            DocumentSyntax::Turtle | DocumentSyntax::NTriples => self.turtle().await,
+            DocumentSyntax::Turtle | DocumentSyntax::NTriples => Self::turtle(path, location).await,
             #[cfg(feature = "json-ld")]
-            DocumentSyntax::JsonLd => self.json_ld().await,
+            DocumentSyntax::JsonLd => Self::json_ld(path, location).await,
             other => Err(LoaderError::UnsupportedSyntax(other)),
         }
     }
 
-    fn decode(&self, error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> LoaderError {
-        LoaderError::decode(self.location, error)
+    /// The next triple of the default graph.
+    pub(super) async fn next(
+        &mut self,
+        location: &DocumentLocation,
+    ) -> Result<Option<Triple>, LoaderError> {
+        match self {
+            #[cfg(feature = "rdf-xml")]
+            Self::RdfXml(reader) => reader
+                .next_triple()
+                .await
+                .map_err(|error| LoaderError::decode(location, error)),
+            #[cfg(feature = "turtle")]
+            Self::Turtle(reader) => loop {
+                match reader
+                    .next_item()
+                    .await
+                    .map_err(|error| LoaderError::decode(location, error))?
+                {
+                    Some(rdf_structural_model::DatasetItem::Quad(quad)) => {
+                        return Ok(Some(quad.into_parts().0));
+                    }
+                    Some(_) => {}
+                    None => return Ok(None),
+                }
+            },
+            // Only the default graph holds the ontology; named graphs are
+            // passed over.
+            #[cfg(feature = "json-ld")]
+            Self::JsonLd(reader) => loop {
+                match reader
+                    .next_quad()
+                    .await
+                    .map_err(|error| LoaderError::decode(location, error))?
+                    .map(rdf_structural_model::Quad::into_parts)
+                {
+                    Some((triple, rdf_structural_model::GraphName::Default)) => {
+                        return Ok(Some(triple));
+                    }
+                    Some(_) => {}
+                    None => return Ok(None),
+                }
+            },
+        }
     }
 
     #[cfg(feature = "rdf-xml")]
-    async fn rdf_xml(&self) -> Result<(MemoryQuadIndex, DeclarationFacts), LoaderError> {
-        let (file, size) = self.file().await?;
-        let iri = self.location.iri().clone();
+    async fn rdf_xml(path: &Path, location: &DocumentLocation) -> Result<Self, LoaderError> {
+        let (source, size) = Self::source(path).await?;
+        let iri = location.iri().clone();
         let config = rdf_xml_codec::Config::new(iri.clone(), iri, size);
-        let mut reader = rdf_xml_codec::RdfXmlReader::new(BufReader::new(file), config);
-        let mut graph = DocumentIndexWriter::new(self.location);
-        while let Some(triple) = reader
-            .next_triple()
-            .await
-            .map_err(|error| self.decode(error))?
-        {
-            graph.insert(triple)?;
-        }
-        graph.finish()
+        let reader = rdf_xml_codec::RdfXmlReader::new(source, config);
+        Ok(Self::RdfXml(Box::new(reader)))
     }
 
     #[cfg(feature = "turtle")]
-    async fn turtle(&self) -> Result<(MemoryQuadIndex, DeclarationFacts), LoaderError> {
-        use rdf_structural_model::DatasetItem;
+    async fn turtle(path: &Path, location: &DocumentLocation) -> Result<Self, LoaderError> {
         use rdf_turtle_codec::{RdfVersion, ReadLimits, Syntax, TurtleReader};
 
-        let (file, _) = self.file().await?;
+        let (source, _) = Self::source(path).await?;
         let limits = ReadLimits {
             token_bytes: TOKEN_BYTES,
             prefixes: PREFIXES,
         };
-        let iri = self.location.iri().clone();
-        let mut reader = TurtleReader::new(
-            BufReader::new(file),
-            Syntax::Turtle,
-            RdfVersion::V12,
-            iri.clone(),
-            limits,
-        )
-        .with_base(iri)
-        .map_err(|error| self.decode(error))?;
-        let mut graph = DocumentIndexWriter::new(self.location);
-        while let Some(item) = reader
-            .next_item()
-            .await
-            .map_err(|error| self.decode(error))?
-        {
-            if let DatasetItem::Quad(quad) = item {
-                graph.insert(quad.into_parts().0)?;
-            }
-        }
-        graph.finish()
+        let iri = location.iri().clone();
+        let reader =
+            TurtleReader::new(source, Syntax::Turtle, RdfVersion::V12, iri.clone(), limits)
+                .with_base(iri)
+                .map_err(|error| LoaderError::decode(location, error))?;
+        Ok(Self::Turtle(Box::new(reader)))
     }
 
-    /// JSON-LD 1.1 in general form, without remote contexts. Only the
-    /// default graph holds the ontology; named graphs are ignored.
+    /// JSON-LD 1.1 in general form, without remote contexts.
     #[cfg(feature = "json-ld")]
-    async fn json_ld(&self) -> Result<(MemoryQuadIndex, DeclarationFacts), LoaderError> {
+    async fn json_ld(path: &Path, location: &DocumentLocation) -> Result<Self, LoaderError> {
         use rdf_jsonld_codec::{JsonLdReader, ReadOptions};
-        use rdf_structural_model::GraphName;
 
-        let (file, size) = self.file().await?;
-        let iri = self.location.iri().clone();
+        let (source, size) = Self::source(path).await?;
+        let iri = location.iri().clone();
         let options = ReadOptions {
             base: Some(iri.clone()),
             max_bytes: size.get(),
             ..ReadOptions::new(iri)
         };
-        let mut reader =
-            JsonLdReader::new(BufReader::new(file), options).map_err(|error| self.decode(error))?;
-        let mut graph = DocumentIndexWriter::new(self.location);
-        while let Some(quad) = reader
-            .next_quad()
-            .await
-            .map_err(|error| self.decode(error))?
-        {
-            if let (triple, GraphName::Default) = quad.into_parts() {
-                graph.insert(triple)?;
-            }
-        }
-        graph.finish()
+        let reader = JsonLdReader::new(source, options)
+            .map_err(|error| LoaderError::decode(location, error))?;
+        Ok(Self::JsonLd(Box::new(reader)))
     }
 
-    async fn file(&self) -> Result<(File, NonZeroUsize), LoaderError> {
-        let path = self.path;
+    async fn source(path: &Path) -> Result<(Source, NonZeroUsize), LoaderError> {
         let file = File::open(path)
             .await
             .map_err(|error| LoaderError::io(path, error))?;
@@ -143,6 +146,6 @@ impl<'a> GraphReader<'a> {
             .ok()
             .and_then(NonZeroUsize::new)
             .unwrap_or(NonZeroUsize::MIN);
-        Ok((file, size))
+        Ok((BufReader::new(file), size))
     }
 }

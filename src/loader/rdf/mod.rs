@@ -19,9 +19,11 @@ mod header;
 mod index;
 mod lookup;
 mod mapping;
+mod name;
 mod ontology_node;
 mod open;
 mod read;
 mod vocabulary;
 
+pub(super) use name::RdfName;
 pub(super) use open::RdfDocument;

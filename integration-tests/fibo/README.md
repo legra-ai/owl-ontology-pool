@@ -27,6 +27,11 @@ to use an existing FIBO tree, `FIBO_ROOT` to start from another document of
 that tree (default `AboutFIBOProd.rdf`) and `FIBO_BUDGET_MIB` to change the
 budget (default 4 MiB; the closure is about 51 MiB by the pool's measure).
 
+`tests/project_scan.rs` scans the same tree for its ontologies without the
+catalog, prints the time and the peak memory, and checks every name it found
+against a complete read of the document. Run only that with
+`--test project_scan`.
+
 ## Pipeline
 
 1. **Acquire** FIBO `master_2026Q3`
