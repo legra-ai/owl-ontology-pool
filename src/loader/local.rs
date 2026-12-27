@@ -17,7 +17,7 @@ use owl_structural_model::{
 use super::document_file::DocumentFile;
 use super::{
     DocumentItems, FileLocation, LoaderError, MappingRefusals, fingerprint::FileDigests,
-    summary::StreamedSummary,
+    substitutions::Substitutions, summary::StreamedSummary,
 };
 use crate::{NoLocator, OntologyLocator, ProjectOntologies, XmlCatalog};
 
@@ -51,6 +51,7 @@ pub struct LocalLoader<L = NoLocator> {
     refusals: MappingRefusals,
     digests: FileDigests,
     locator: L,
+    substitutions: Substitutions,
 }
 
 /// Configures a [`LocalLoader`].
@@ -60,6 +61,7 @@ pub struct LocalLoaderBuilder<L = NoLocator> {
     projects: Vec<ProjectOntologies>,
     refusals: MappingRefusals,
     locator: L,
+    substitutions: Substitutions,
 }
 
 impl LocalLoader {
@@ -82,6 +84,10 @@ impl LocalLoader {
 impl<L> LocalLoader<L> {
     pub(super) fn locator(&self) -> &L {
         &self.locator
+    }
+
+    pub(super) fn substitutions(&self) -> &Substitutions {
+        &self.substitutions
     }
 
     pub(super) fn catalogs(&self) -> impl Iterator<Item = &XmlCatalog> {
@@ -164,13 +170,23 @@ impl<L> LocalLoaderBuilder<L> {
     /// [`LoaderError::NotAFile`]. If the locator fails, the import fails with
     /// [`LoaderError::Locator`]. If it offers several documents, that is an
     /// [`LoaderError::AmbiguousImport`].
+    ///
+    /// A broken local file does not stop the search, so the locator may
+    /// answer for an ontology that this file holds. The import then succeeds,
+    /// and `substitutions` says so: pass a clone and read yours after loading.
+    /// It is asked for here so that no caller misses it.
     #[must_use]
-    pub fn locator<M: OntologyLocator>(self, locator: M) -> LocalLoaderBuilder<M> {
+    pub fn locator<M: OntologyLocator>(
+        self,
+        locator: M,
+        substitutions: Substitutions,
+    ) -> LocalLoaderBuilder<M> {
         LocalLoaderBuilder {
             catalogs: self.catalogs,
             projects: self.projects,
             refusals: self.refusals,
             locator,
+            substitutions,
         }
     }
 
@@ -215,6 +231,7 @@ impl<L> LocalLoaderBuilder<L> {
             refusals: self.refusals,
             digests: FileDigests::default(),
             locator: self.locator,
+            substitutions: self.substitutions,
         }
     }
 }

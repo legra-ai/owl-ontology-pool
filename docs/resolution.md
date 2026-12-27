@@ -202,7 +202,11 @@ impl OntologyLocator for TeamLibrary {
     }
 }
 
-let loader = LocalLoader::builder().project(project).locator(library).build();
+let substitutions = Substitutions::default();
+let loader = LocalLoader::builder()
+    .project(project)
+    .locator(library, substitutions.clone())
+    .build();
 ```
 
 - **Local places come first.** The loader asks your locator only for an IRI
@@ -215,6 +219,24 @@ let loader = LocalLoader::builder().project(project).locator(library).build();
 - **Return the documents of the one IRI you are asked about.** If you keep
   many versions, decide which of them you offer for the ontology IRI; more
   than one is `AmbiguousImport`.
+
+**What if a local file is broken?** The loader cannot know which ontology is
+in a file it cannot read. If your locator knows the import, the import
+succeeds. One broken file would otherwise stop every import that is only
+known elsewhere, although it most likely has nothing to do with them. But the
+file may hold that very ontology, perhaps in a newer version, so the loader
+tells you:
+
+```rust,ignore
+for substitution in substitutions.made() {
+    let files: Vec<_> = substitution.unreadable().collect();
+    eprintln!("{} was taken from elsewhere; it may be in {files:?}", substitution.import());
+}
+```
+
+`locator` asks for the `Substitutions` so that you cannot overlook them. If
+your locator does not know the import either, it fails with
+`NotFoundAmongUnreadable`, as without a locator.
 
 `ProjectOntologies` and `XmlCatalog` are locators too, so your own code can
 treat all places alike. The trait itself needs none of the Cargo features.

@@ -17,7 +17,7 @@ pub use digest::DocumentDigest;
 #[cfg(feature = "local-files")]
 pub use loader::{
     DocumentItems, FileLocation, HeaderLimit, LoaderError, LocalLoader, LocalLoaderBuilder,
-    MappingRefusals, RefusalTally,
+    MappingRefusals, RefusalTally, Substitution, Substitutions,
 };
 #[cfg(feature = "rdf-mapping")]
 pub use loader::{RefusalKind, RefusalObserver, RefusedStatement};

@@ -4,7 +4,7 @@ use std::{io::ErrorKind, path::Path, sync::Arc};
 
 use owl_structural_model::{DocumentLocation, DocumentSource, ImportIri};
 
-use super::{FileLocation, LoaderError, LocalLoader};
+use super::{FileLocation, LoaderError, LocalLoader, Substitution};
 use crate::{OntologyLocator, ProjectScan, RegisteredOntology};
 
 impl<L: OntologyLocator> LocalLoader<L> {
@@ -14,6 +14,7 @@ impl<L: OntologyLocator> LocalLoader<L> {
         &self,
         import: &ImportIri,
     ) -> Result<Option<DocumentSource>, LoaderError> {
+        self.substitutions().forget(import);
         let location = DocumentLocation::new(import.iri().clone());
         let file = FileLocation::try_from_location(&location).ok();
         if let Some(file) = &file
@@ -36,6 +37,10 @@ impl<L: OntologyLocator> LocalLoader<L> {
         if file.is_none()
             && let Some(source) = self.find_further(import).await?
         {
+            if let Some(LoaderError::NotFoundAmongUnreadable { unreadable, .. }) = missing {
+                let made = Substitution::new(import, &source, unreadable);
+                self.substitutions().add(made);
+            }
             return Ok(Some(source));
         }
         missing.map_or(Ok(None), Err)

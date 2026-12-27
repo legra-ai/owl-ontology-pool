@@ -4,7 +4,7 @@ use std::{path::Path, sync::Mutex};
 
 use owl_ontology_pool::{
     FileLocation, LoaderError, LocalLoader, OntologyCandidate, OntologyLocator, ProjectOntologies,
-    XmlCatalog,
+    Substitutions, XmlCatalog,
 };
 use owl_structural_model::{
     DocumentLocation, DocumentSource, DocumentSyntax, ImportIri, OntologyLoader,
@@ -60,7 +60,8 @@ async fn locate(
     name: &ImportIri,
 ) -> Result<Option<DocumentSource>, LoaderError> {
     let builder = LocalLoader::builder().directory(folder);
-    builder.locator(elsewhere).build().locate(name).await
+    let loader = builder.locator(elsewhere, Substitutions::default()).build();
+    loader.locate(name).await
 }
 
 #[tokio::test]
@@ -118,15 +119,39 @@ async fn a_locator_that_fails_or_offers_several_is_an_error() {
 }
 
 #[tokio::test]
-async fn a_broken_local_file_is_named_only_if_the_further_locator_knows_nothing() {
+async fn an_answer_that_a_broken_local_file_may_contradict_is_reported() {
     let fixture = Fixture::new();
-    fixture.write("project/broken.ofn", "Ontology(oops");
+    let broken = fixture.write("project/broken.ofn", "Ontology(oops");
     ontology(&fixture, "copies/b.ofn", "b");
-    let project = fixture.path().join("project");
     let copy = source(&fixture.path().join("copies/b.ofn"));
-    let found = locate(&project, &Elsewhere::offering([copy.clone()]), &import("b")).await;
-    assert_eq!(found.unwrap(), Some(copy));
-    let error = locate(&project, &Elsewhere::offering([]), &import("b")).await;
+    let elsewhere = Elsewhere::offering([copy.clone()]);
+    let project = ProjectOntologies::within(fixture.path().join("project"));
+    let substitutions = Substitutions::default();
+    let loader = LocalLoader::builder()
+        .project(project.clone())
+        .locator(&elsewhere, substitutions.clone())
+        .build();
+
+    let found = loader.locate(&import("b")).await.unwrap();
+    assert_eq!(found, Some(copy.clone()));
+    let made = substitutions.made();
+    assert_eq!(made.len(), 1);
+    assert_eq!((made[0].import(), made[0].source()), (&import("b"), &copy));
+    assert_eq!(made[0].unreadable().collect::<Vec<_>>(), [broken.as_path()]);
+
+    // Mended, the local file is what counts.
+    ontology(&fixture, "project/broken.ofn", "b");
+    project.refresh().await.unwrap();
+    let found = loader.locate(&import("b")).await.unwrap();
+    assert_eq!(found, Some(source(&broken)));
+    assert!(substitutions.made().is_empty());
+}
+
+#[tokio::test]
+async fn a_broken_local_file_is_an_error_if_the_further_locator_knows_nothing() {
+    let fixture = Fixture::new();
+    fixture.write("broken.ofn", "Ontology(oops");
+    let error = locate(fixture.path(), &Elsewhere::offering([]), &import("b")).await;
     assert!(matches!(
         error,
         Err(LoaderError::NotFoundAmongUnreadable { .. })
