@@ -13,6 +13,8 @@ use owl_structural_model::{
     NoDeclarations, OntologyLoader, OpenedDocument, SourceFingerprint,
 };
 
+#[cfg(any(feature = "owl-functional", feature = "owl-xml"))]
+use super::document_file::DocumentFile;
 use super::{
     DocumentItems, FileLocation, LoaderError, MappingRefusals, fingerprint::FileDigests,
     summary::StreamedSummary,
@@ -24,8 +26,11 @@ use crate::{ProjectOntologies, XmlCatalog};
 /// It locates an import IRI, in this order, as a `file:` IRI naming an
 /// existing file, through its XML catalogs (first entry wins), then by the
 /// ontology and version IRIs that the documents of its projects and
-/// directories declare. An IRI declared by several documents there is an
-/// [`LoaderError::AmbiguousImport`]; pin a version IRI instead. If no
+/// directories declare, then through the Protégé catalogs in those. An IRI
+/// declared by several documents there is an
+/// [`LoaderError::AmbiguousImport`], unless
+/// [`ProjectScan::choice`](crate::ProjectScan::choice) decides; or pin a
+/// version IRI. If no
 /// document declares it and some could not be read, the error is
 /// [`LoaderError::NotFoundAmongUnreadable`], which names them.
 ///
@@ -89,10 +94,20 @@ impl LocalLoader {
         match source.syntax() {
             #[cfg(feature = "owl-functional")]
             DocumentSyntax::Functional => {
-                super::functional::FunctionalDocument::open(path, location).await
+                super::functional::FunctionalDocument::open(
+                    DocumentFile::open(path, None).await?,
+                    location,
+                )
+                .await
             }
             #[cfg(feature = "owl-xml")]
-            DocumentSyntax::OwlXml => super::owl_xml::OwlXmlDocument::open(path, location).await,
+            DocumentSyntax::OwlXml => {
+                super::owl_xml::OwlXmlDocument::open(
+                    DocumentFile::open(path, None).await?,
+                    location,
+                )
+                .await
+            }
             #[cfg(feature = "rdf-mapping")]
             syntax @ (DocumentSyntax::RdfXml
             | DocumentSyntax::Turtle

@@ -1,14 +1,14 @@
 //! Reading the triples of one RDF document.
 
-use std::{num::NonZeroUsize, path::Path};
+use std::num::NonZeroUsize;
 
 use owl_structural_model::{DocumentLocation, DocumentSyntax};
 use rdf_structural_model::Triple;
-use tokio::{fs::File, io::BufReader};
+use tokio::io::BufReader;
 
-use crate::LoaderError;
+use crate::{LoaderError, loader::document_file::DocumentFile};
 
-type Source = BufReader<File>;
+type Source = BufReader<DocumentFile>;
 
 /// The largest token of a text syntax.
 #[cfg(feature = "turtle")]
@@ -28,19 +28,19 @@ pub(super) enum TripleReader {
 }
 
 impl TripleReader {
-    /// Open the document at `path` with the codec of `syntax`.
-    pub(super) async fn open(
-        path: &Path,
+    /// Read `file` with the codec of `syntax`.
+    pub(super) fn open(
+        file: DocumentFile,
         location: &DocumentLocation,
         syntax: DocumentSyntax,
     ) -> Result<Self, LoaderError> {
         match syntax {
             #[cfg(feature = "rdf-xml")]
-            DocumentSyntax::RdfXml => Self::rdf_xml(path, location).await,
+            DocumentSyntax::RdfXml => Self::rdf_xml(file, location),
             #[cfg(feature = "turtle")]
-            DocumentSyntax::Turtle | DocumentSyntax::NTriples => Self::turtle(path, location).await,
+            DocumentSyntax::Turtle | DocumentSyntax::NTriples => Self::turtle(file, location),
             #[cfg(feature = "json-ld")]
-            DocumentSyntax::JsonLd => Self::json_ld(path, location).await,
+            DocumentSyntax::JsonLd => Self::json_ld(file, location),
             other => Err(LoaderError::UnsupportedSyntax(other)),
         }
     }
@@ -91,8 +91,8 @@ impl TripleReader {
     }
 
     #[cfg(feature = "rdf-xml")]
-    async fn rdf_xml(path: &Path, location: &DocumentLocation) -> Result<Self, LoaderError> {
-        let (source, size) = Self::source(path).await?;
+    fn rdf_xml(file: DocumentFile, location: &DocumentLocation) -> Result<Self, LoaderError> {
+        let (source, size) = Self::source(file);
         let iri = location.iri().clone();
         let config = rdf_xml_codec::Config::new(iri.clone(), iri, size);
         let reader = rdf_xml_codec::RdfXmlReader::new(source, config);
@@ -100,10 +100,10 @@ impl TripleReader {
     }
 
     #[cfg(feature = "turtle")]
-    async fn turtle(path: &Path, location: &DocumentLocation) -> Result<Self, LoaderError> {
+    fn turtle(file: DocumentFile, location: &DocumentLocation) -> Result<Self, LoaderError> {
         use rdf_turtle_codec::{RdfVersion, ReadLimits, Syntax, TurtleReader};
 
-        let (source, _) = Self::source(path).await?;
+        let (source, _) = Self::source(file);
         let limits = ReadLimits {
             token_bytes: TOKEN_BYTES,
             prefixes: PREFIXES,
@@ -118,10 +118,10 @@ impl TripleReader {
 
     /// JSON-LD 1.1 in general form, without remote contexts.
     #[cfg(feature = "json-ld")]
-    async fn json_ld(path: &Path, location: &DocumentLocation) -> Result<Self, LoaderError> {
+    fn json_ld(file: DocumentFile, location: &DocumentLocation) -> Result<Self, LoaderError> {
         use rdf_jsonld_codec::{JsonLdReader, ReadOptions};
 
-        let (source, size) = Self::source(path).await?;
+        let (source, size) = Self::source(file);
         let iri = location.iri().clone();
         let options = ReadOptions {
             base: Some(iri.clone()),
@@ -133,19 +133,11 @@ impl TripleReader {
         Ok(Self::JsonLd(Box::new(reader)))
     }
 
-    async fn source(path: &Path) -> Result<(Source, NonZeroUsize), LoaderError> {
-        let file = File::open(path)
-            .await
-            .map_err(|error| LoaderError::io(path, error))?;
-        let size = file
-            .metadata()
-            .await
-            .map_err(|error| LoaderError::io(path, error))?
-            .len();
-        let size = usize::try_from(size)
+    fn source(file: DocumentFile) -> (Source, NonZeroUsize) {
+        let size = usize::try_from(file.size())
             .ok()
             .and_then(NonZeroUsize::new)
             .unwrap_or(NonZeroUsize::MIN);
-        Ok((BufReader::new(file), size))
+        (BufReader::new(file), size)
     }
 }

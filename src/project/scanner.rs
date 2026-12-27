@@ -5,16 +5,20 @@ use std::path::{Path, PathBuf};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 
 use super::{
-    ProjectDiagnostic, ProjectScan, RegisteredOntology, folder::ScanFolder, walk::ProjectWalk,
+    ProjectDiagnostic, ProjectScan, RegisteredOntology, catalogs::ProjectCatalog,
+    folder::ScanFolder, read_catalogs::CatalogReader, walk::ProjectWalk,
 };
-use crate::{FileLocation, LoaderError, LocalLoader, loader::DocumentName};
+use crate::{FileLocation, HeaderLimit, LoaderError, LocalLoader, loader::DocumentName};
 
 /// One scan in progress.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Scanner {
+    limit: HeaderLimit,
     walk: ProjectWalk,
     // bounded: one entry per ontology document of the project.
     ontologies: Vec<RegisteredOntology>,
+    // bounded: one path per Protégé catalog of the project.
+    catalogs: Vec<PathBuf>,
     // bounded: one entry per file or folder that could not be read.
     diagnostics: Vec<ProjectDiagnostic>,
 }
@@ -25,12 +29,21 @@ impl Scanner {
 
     /// Scan `folder`. Only a folder that cannot be opened at all is an
     /// error; everything below it that cannot be read is a diagnostic.
-    pub(super) async fn scan(folder: &ScanFolder) -> Result<ProjectScan, LoaderError> {
+    pub(super) async fn scan(
+        folder: &ScanFolder,
+        limit: HeaderLimit,
+    ) -> Result<ProjectScan, LoaderError> {
         let root = FileLocation::try_from_path(folder.path())?;
         async_fs_io::DirectoryReader::open(root.path())
             .await
             .map_err(|error| LoaderError::file_system(root.path(), error))?;
-        let mut scanner = Self::default();
+        let mut scanner = Self {
+            limit,
+            walk: ProjectWalk::default(),
+            ontologies: Vec::new(),
+            catalogs: Vec::new(),
+            diagnostics: Vec::new(),
+        };
         scanner.read_all(root.path().to_path_buf()).await;
         if let ScanFolder::Project { root, own } = folder {
             match scanner.not_entered(root, own).await {
@@ -39,7 +52,16 @@ impl Scanner {
                 Err(error) => scanner.diagnostics.push(ProjectDiagnostic::Folder(error)),
             }
         }
-        Ok(ProjectScan::new(scanner.ontologies, scanner.diagnostics))
+        let catalogs = CatalogReader::new(&scanner.ontologies, &mut scanner.diagnostics, limit)
+            .read(&scanner.catalogs)
+            .await;
+        let (catalogs, elsewhere) = catalogs;
+        Ok(ProjectScan::new(
+            scanner.ontologies,
+            elsewhere,
+            catalogs,
+            scanner.diagnostics,
+        ))
     }
 
     /// The file's own folder, if the walk of the project left it out: it is
@@ -68,14 +90,19 @@ impl Scanner {
     /// scan is waiting for the file system.
     async fn read_all(&mut self, folder: PathBuf) {
         self.walk.start(folder);
+        let limit = self.limit;
         // bounded: at most `FILES_AT_ONCE` open files.
         let mut reading = FuturesUnordered::new();
         loop {
             while reading.len() < Self::FILES_AT_ONCE
                 && let Some(path) = self.walk.next(&mut self.diagnostics).await
             {
+                if ProjectCatalog::is_catalog(&path) {
+                    self.catalogs.push(path);
+                    continue;
+                }
                 reading.push(async move {
-                    let read = Self::read(&path).await;
+                    let read = Self::read(&path, limit).await;
                     (path, read)
                 });
             }
@@ -91,11 +118,14 @@ impl Scanner {
     }
 
     /// The ontology in `path`; none if it is no ontology document.
-    async fn read(path: &Path) -> Result<Option<RegisteredOntology>, LoaderError> {
+    pub(super) async fn read(
+        path: &Path,
+        limit: HeaderLimit,
+    ) -> Result<Option<RegisteredOntology>, LoaderError> {
         let Some(source) = LocalLoader::source_of(path).await? else {
             return Ok(None);
         };
-        let name = DocumentName::read(&source).await?;
+        let name = DocumentName::read(&source, limit).await?;
         Ok(name.map(|id| RegisteredOntology::new(path, id, source)))
     }
 }

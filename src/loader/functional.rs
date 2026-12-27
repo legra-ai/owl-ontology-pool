@@ -1,17 +1,17 @@
 //! OWL 2 Functional-Style Syntax through `owl-functional-codec`.
 
-use std::{num::NonZeroUsize, path::Path};
+use std::num::NonZeroUsize;
 
 use futures_util::stream;
 use owl_functional_codec::{Event, FunctionalReader, Limits};
 use owl_structural_model::{
     DocumentItem, DocumentLocation, ImportIri, OntologyHeader, OntologyId, OpenedDocument,
 };
-use tokio::{fs::File, io::BufReader};
+use tokio::io::BufReader;
 
-use super::{DocumentItems, LoaderError};
+use super::{DocumentItems, LoaderError, document_file::DocumentFile};
 
-type Reader = FunctionalReader<BufReader<File>>;
+type Reader = FunctionalReader<BufReader<DocumentFile>>;
 
 /// The largest token: one IRI, literal or comment.
 const TOKEN_BYTES: NonZeroUsize = NonZeroUsize::new(1 << 20).expect("nonzero");
@@ -27,12 +27,9 @@ impl FunctionalDocument {
     /// codec holds one production at a time and refuses an ontology
     /// annotation after an axiom.
     pub(super) async fn open(
-        path: &Path,
+        file: DocumentFile,
         location: &DocumentLocation,
     ) -> Result<OpenedDocument<DocumentItems>, LoaderError> {
-        let file = File::open(path)
-            .await
-            .map_err(|error| LoaderError::io(path, error))?;
         let limits = Limits {
             token_bytes: TOKEN_BYTES,
             prefixes: PREFIXES,

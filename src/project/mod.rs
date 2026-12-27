@@ -1,9 +1,11 @@
 //! Finding every ontology in a project by reading its files.
 
+mod catalogs;
 mod diagnostic;
 mod folder;
 mod ignored;
 mod ontologies;
+mod read_catalogs;
 mod registered;
 mod scan;
 mod scanner;

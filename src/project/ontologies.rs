@@ -6,7 +6,7 @@ use std::{
 };
 
 use super::{ProjectScan, folder::ScanFolder, scanner::Scanner};
-use crate::LoaderError;
+use crate::{HeaderLimit, LoaderError};
 
 /// The ontologies in the files of one project.
 ///
@@ -33,6 +33,7 @@ pub struct ProjectOntologies(Arc<Shared>);
 #[derive(Debug)]
 struct Shared {
     folder: ScanFolder,
+    limit: HeaderLimit,
     /// The latest scan; never locked across an await.
     latest: Mutex<Option<Arc<ProjectScan>>>,
     /// Held while scanning, so that callers wait for one scan.
@@ -53,7 +54,10 @@ impl ProjectOntologies {
     ///
     /// Returns [`LoaderError::Io`] when a folder above cannot be read.
     pub async fn of(file: &Path) -> Result<Self, LoaderError> {
-        Ok(Self::new(ScanFolder::of_file(file).await?))
+        Ok(Self::new(
+            ScanFolder::of_file(file).await?,
+            HeaderLimit::default(),
+        ))
     }
 
     /// The ontologies in `folder` and the folders below it. Only
@@ -61,12 +65,21 @@ impl ProjectOntologies {
     /// or hidden itself can be named here.
     #[must_use]
     pub fn within(folder: impl Into<PathBuf>) -> Self {
-        Self::new(ScanFolder::Named(folder.into()))
+        Self::new(ScanFolder::Named(folder.into()), HeaderLimit::default())
     }
 
-    fn new(folder: ScanFolder) -> Self {
+    /// The same folder, reading at most `limit` of each file to find its
+    /// ontology header; [`HeaderLimit::default`] otherwise. The result shares
+    /// no scan with `self`.
+    #[must_use]
+    pub fn with_header_limit(&self, limit: HeaderLimit) -> Self {
+        Self::new(self.0.folder.clone(), limit)
+    }
+
+    fn new(folder: ScanFolder, limit: HeaderLimit) -> Self {
         Self(Arc::new(Shared {
             folder,
+            limit,
             latest: Mutex::new(None),
             scanning: tokio::sync::Mutex::new(()),
         }))
@@ -111,7 +124,7 @@ impl ProjectOntologies {
     }
 
     async fn scan_now(&self) -> Result<Arc<ProjectScan>, LoaderError> {
-        let scan = Arc::new(Scanner::scan(&self.0.folder).await?);
+        let scan = Arc::new(Scanner::scan(&self.0.folder, self.0.limit).await?);
         let mut latest = self.0.latest.lock().unwrap_or_else(PoisonError::into_inner);
         *latest = Some(Arc::clone(&scan));
         Ok(scan)

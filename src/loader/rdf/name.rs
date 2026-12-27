@@ -1,14 +1,14 @@
 //! The ontology IRI and version IRI of an RDF document, from as few of its
 //! triples as possible.
 
-use std::{ops::ControlFlow, path::Path};
+use std::ops::ControlFlow;
 
 use iri_rfc3987::Iri;
 use owl_structural_model::{DocumentLocation, DocumentSyntax, OntologyId};
 use rdf_structural_model::{Subject, Term, Triple};
 
 use super::{read::TripleReader, vocabulary::DeclarationType};
-use crate::LoaderError;
+use crate::{LoaderError, loader::document_file::DocumentFile};
 
 const ONTOLOGY: &str = "http://www.w3.org/2002/07/owl#Ontology";
 const VERSION_IRI: &str = "http://www.w3.org/2002/07/owl#versionIRI";
@@ -29,14 +29,14 @@ pub(in crate::loader) struct RdfName {
 }
 
 impl RdfName {
-    /// The name in the document at `path`; none if it types no node
+    /// The name in the document `file`; none if it types no node
     /// `owl:Ontology`, which takes reading all of it.
     pub(in crate::loader) async fn read(
-        path: &Path,
+        file: DocumentFile,
         location: &DocumentLocation,
         syntax: DocumentSyntax,
     ) -> Result<Option<OntologyId>, LoaderError> {
-        let mut triples = TripleReader::open(path, location, syntax).await?;
+        let mut triples = TripleReader::open(file, location, syntax)?;
         let mut name = Self::default();
         while let Some(triple) = triples.next(location).await? {
             match name.observe(&triple) {

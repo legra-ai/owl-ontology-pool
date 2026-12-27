@@ -3,12 +3,13 @@
 use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use owl_structural_model::{DocumentLocation, DocumentSource, ImportIri};
 
 use super::{FileLocation, LoaderError, LocalLoader};
-use crate::{ProjectDiagnostic, RegisteredOntology};
+use crate::{ProjectDiagnostic, ProjectScan, RegisteredOntology};
 
 impl LocalLoader {
     /// A `file:` IRI, then the catalogs, then the projects.
@@ -29,30 +30,29 @@ impl LocalLoader {
         self.find_declared(import).await
     }
 
-    /// The single document of the projects that declares `import`.
+    /// The single document for `import` in the projects: one that declares
+    /// it or, if none does, one that a catalog of the projects names.
     async fn find_declared(
         &self,
         import: &ImportIri,
     ) -> Result<Option<DocumentSource>, LoaderError> {
-        // bounded: the documents that declare one IRI.
-        let mut found: Vec<RegisteredOntology> = Vec::new();
-        // bounded: one path per file or folder that could not be read.
-        let mut unreadable: Vec<PathBuf> = Vec::new();
+        // bounded: one scan per project the caller names.
+        let mut scans = Vec::new();
         for project in self.projects() {
-            let scan = project.scan().await?;
-            for ontology in scan.candidates(import) {
-                // Folders the caller named may overlap.
-                if !found.iter().any(|known| known.path() == ontology.path()) {
-                    found.push(ontology.clone());
-                }
-            }
-            unreadable.extend(
-                scan.diagnostics()
-                    .filter(|diagnostic| diagnostic.may_hide_ontology())
-                    .filter_map(ProjectDiagnostic::path)
-                    .map(Path::to_path_buf),
-            );
+            scans.push(project.scan().await?);
         }
+        let mut found = Self::merged(&scans, import, ProjectScan::declaring);
+        if found.is_empty() {
+            found = Self::merged(&scans, import, ProjectScan::catalogued);
+        }
+        // bounded: one path per file or folder that could not be read.
+        let mut unreadable: Vec<PathBuf> = scans
+            .iter()
+            .flat_map(|scan| scan.diagnostics())
+            .filter(|diagnostic| diagnostic.may_hide(import))
+            .filter_map(ProjectDiagnostic::path)
+            .map(Path::to_path_buf)
+            .collect();
         match found.as_slice() {
             [] if unreadable.is_empty() => Ok(None),
             [] => {
@@ -74,6 +74,31 @@ impl LocalLoader {
                 })
             }
         }
+    }
+
+    /// What `candidates` finds in each scan, or only the scan's own choice
+    /// among them. A document is taken once: named folders may overlap.
+    fn merged<'a>(
+        scans: &'a [Arc<ProjectScan>],
+        import: &ImportIri,
+        candidates: impl Fn(&'a ProjectScan, &ImportIri) -> Vec<&'a RegisteredOntology>,
+    ) -> Vec<&'a RegisteredOntology> {
+        // bounded: the documents of one IRI.
+        let mut found: Vec<&RegisteredOntology> = Vec::new();
+        for scan in scans {
+            let mut own = candidates(scan, import);
+            if let Some(chosen) = scan.choice(import)
+                && own.contains(&chosen)
+            {
+                own = vec![chosen];
+            }
+            for ontology in own {
+                if !found.iter().any(|known| known.path() == ontology.path()) {
+                    found.push(ontology);
+                }
+            }
+        }
+        found
     }
 
     /// The existing file a `file:` IRI names.

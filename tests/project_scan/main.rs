@@ -5,6 +5,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod catalogs;
 mod folders;
 #[cfg(unix)]
 mod links;
@@ -12,6 +13,8 @@ mod loading;
 #[cfg(all(feature = "rdf-xml", feature = "turtle"))]
 mod rdf;
 mod refresh;
+#[cfg(unix)]
+mod special_files;
 
 use std::path::Path;
 
