@@ -31,6 +31,21 @@ permalink: /limits/
   JSON-LD document is read.
 - **Manchester Syntax** is not loaded.
 
+## Limits of a project scan
+
+- **A `.git` folder in your home folder makes all of it the project** of
+  every file below it that has no nearer `.git`. Some people keep their
+  settings files that way. The first scan then reads the header of every
+  ontology file in the home folder that is not ignored. Name a folder with
+  `ProjectOntologies::within` to avoid that. The same happens, with or
+  without `.git`, for a file that lies directly in the home folder.
+- **At most 16 MiB of each file is read** to find its ontology header, unless
+  you set another `HeaderLimit`. A larger file whose header does not end
+  before that is not found under its IRI. The scan reports it as
+  `HeaderBeyondLimit`, and an import that is not found names it.
+- **An RDF header must be in one place.** A version IRI or a second ontology
+  stated further down is not noticed ([details](resolution.md#finding-the-ontologies-of-a-project)).
+
 ## Limits of memory
 
 The budget covers ontology annotations and axioms. A few things live outside

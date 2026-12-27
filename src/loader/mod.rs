@@ -1,10 +1,12 @@
 //! Loaders over local files: catalogs, directories and syntax codecs.
 
+mod document_file;
 mod error;
 mod file_uri;
 mod fingerprint;
 #[cfg(feature = "owl-functional")]
 mod functional;
+mod header_limit;
 mod items;
 mod local;
 mod locate;
@@ -22,6 +24,7 @@ mod summary;
 mod syntax;
 
 pub use error::LoaderError;
+pub use header_limit::HeaderLimit;
 pub use items::DocumentItems;
 pub use local::{LocalLoader, LocalLoaderBuilder};
 pub use location::FileLocation;

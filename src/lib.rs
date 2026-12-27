@@ -15,8 +15,8 @@ pub use catalog::XmlCatalog;
 pub use digest::DocumentDigest;
 #[cfg(feature = "local-files")]
 pub use loader::{
-    DocumentItems, FileLocation, LoaderError, LocalLoader, LocalLoaderBuilder, MappingRefusals,
-    RefusalTally,
+    DocumentItems, FileLocation, HeaderLimit, LoaderError, LocalLoader, LocalLoaderBuilder,
+    MappingRefusals, RefusalTally,
 };
 #[cfg(feature = "rdf-mapping")]
 pub use loader::{RefusalKind, RefusalObserver, RefusedStatement};

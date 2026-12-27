@@ -1,17 +1,17 @@
 //! OWL 2 XML Serialization through `owl-xml-codec`.
 
-use std::{num::NonZeroUsize, path::Path};
+use std::num::NonZeroUsize;
 
 use futures_util::stream;
 use owl_structural_model::{
     DocumentItem, DocumentLocation, ImportIri, OntologyHeader, OntologyId, OpenedDocument,
 };
 use owl_xml_codec::{Config, OntologyEvent, OwlXmlReader};
-use tokio::{fs::File, io::BufReader};
+use tokio::io::BufReader;
 
-use super::{DocumentItems, LoaderError};
+use super::{DocumentItems, LoaderError, document_file::DocumentFile};
 
-type Reader = OwlXmlReader<BufReader<File>>;
+type Reader = OwlXmlReader<BufReader<DocumentFile>>;
 
 /// The largest XML event.
 const EVENT_BYTES: NonZeroUsize = NonZeroUsize::new(1 << 20).expect("nonzero");
@@ -27,18 +27,10 @@ impl OwlXmlDocument {
     /// codec holds one XML event and one item, and refuses an ontology
     /// annotation after an axiom.
     pub(super) async fn open(
-        path: &Path,
+        file: DocumentFile,
         location: &DocumentLocation,
     ) -> Result<OpenedDocument<DocumentItems>, LoaderError> {
-        let file = File::open(path)
-            .await
-            .map_err(|error| LoaderError::io(path, error))?;
-        let size = file
-            .metadata()
-            .await
-            .map_err(|error| LoaderError::io(path, error))?
-            .len();
-        let budget = usize::try_from(size)
+        let budget = usize::try_from(file.size())
             .ok()
             .and_then(NonZeroUsize::new)
             .unwrap_or(NonZeroUsize::MIN);

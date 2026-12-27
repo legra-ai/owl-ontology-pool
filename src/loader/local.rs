@@ -13,6 +13,8 @@ use owl_structural_model::{
     NoDeclarations, OntologyLoader, OpenedDocument, SourceFingerprint,
 };
 
+#[cfg(any(feature = "owl-functional", feature = "owl-xml"))]
+use super::document_file::DocumentFile;
 use super::{
     DocumentItems, FileLocation, LoaderError, MappingRefusals, fingerprint::FileDigests,
     summary::StreamedSummary,
@@ -92,10 +94,20 @@ impl LocalLoader {
         match source.syntax() {
             #[cfg(feature = "owl-functional")]
             DocumentSyntax::Functional => {
-                super::functional::FunctionalDocument::open(path, location).await
+                super::functional::FunctionalDocument::open(
+                    DocumentFile::open(path, None).await?,
+                    location,
+                )
+                .await
             }
             #[cfg(feature = "owl-xml")]
-            DocumentSyntax::OwlXml => super::owl_xml::OwlXmlDocument::open(path, location).await,
+            DocumentSyntax::OwlXml => {
+                super::owl_xml::OwlXmlDocument::open(
+                    DocumentFile::open(path, None).await?,
+                    location,
+                )
+                .await
+            }
             #[cfg(feature = "rdf-mapping")]
             syntax @ (DocumentSyntax::RdfXml
             | DocumentSyntax::Turtle

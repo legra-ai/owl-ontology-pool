@@ -11,7 +11,7 @@ use owl_structural_model::{
 use super::{
     header::MappedHeader, index::DocumentIndexWriter, mapping::MappedItems, read::TripleReader,
 };
-use crate::{DocumentItems, LoaderError, MappingRefusals};
+use crate::{DocumentItems, LoaderError, MappingRefusals, loader::document_file::DocumentFile};
 
 /// One RDF document: its quad index, header and declarations.
 pub(in crate::loader) struct RdfDocument {
@@ -28,7 +28,8 @@ impl RdfDocument {
         location: &DocumentLocation,
         syntax: DocumentSyntax,
     ) -> Result<Self, LoaderError> {
-        let mut triples = TripleReader::open(path, location, syntax).await?;
+        let file = DocumentFile::open(path, None).await?;
+        let mut triples = TripleReader::open(file, location, syntax)?;
         let mut graph = DocumentIndexWriter::new(location);
         while let Some(triple) = triples.next(location).await? {
             graph.insert(triple)?;

@@ -1,6 +1,9 @@
 //! Reading the names of RDF documents.
 
-use owl_ontology_pool::{ProjectDiagnostic, ProjectOntologies};
+use owl_ontology_pool::{
+    HeaderLimit, LoaderError, LocalLoader, ProjectDiagnostic, ProjectOntologies,
+};
+use owl_structural_model::OntologyLoader;
 
 use super::{
     common::{EX, Fixture, import, iri},
@@ -70,4 +73,57 @@ async fn data_is_passed_over_and_a_broken_file_is_a_diagnostic() {
         })
         .collect();
     assert_eq!(unread, ["broken.ttl", "manchester.omn"]);
+}
+
+#[tokio::test]
+async fn a_large_data_file_is_read_up_to_the_limit_and_named() {
+    let fixture = Fixture::new();
+    let data = format!("<{EX}a> <{EX}b> <{EX}c> .\n").repeat(100);
+    let header = format!("<{EX}late> a <http://www.w3.org/2002/07/owl#Ontology> .\n");
+    let file = fixture.write("data.ttl", &format!("{data}{header}"));
+    let project = ProjectOntologies::within(fixture.path());
+
+    let small = project.with_header_limit(HeaderLimit::bytes(1000));
+    let scan = small.scan().await.unwrap();
+    assert_eq!(scan.ontologies().len(), 0);
+    let found: Vec<_> = scan.diagnostics().collect();
+    match found.as_slice() {
+        [ProjectDiagnostic::HeaderBeyondLimit { path, limit }] => {
+            assert_eq!((&**path, limit.get()), (file.as_path(), 1000));
+        }
+        other => panic!("expected HeaderBeyondLimit, got {other:?}"),
+    }
+    let loader = LocalLoader::builder().project(small).build();
+    match loader.locate(&import("late")).await {
+        Err(LoaderError::NotFoundAmongUnreadable { unreadable, .. }) => {
+            assert_eq!(unreadable, [file]);
+        }
+        other => panic!("expected NotFoundAmongUnreadable, got {other:?}"),
+    }
+
+    // The default limit is far beyond this file.
+    let scan = project.scan().await.unwrap();
+    assert_eq!(scan.candidates(&import("late")).len(), 1);
+    assert_eq!(scan.diagnostics().len(), 0);
+}
+
+#[tokio::test]
+async fn a_header_within_the_limit_is_found_in_every_syntax() {
+    let fixture = Fixture::new();
+    let filler = "x".repeat(50_000);
+    fixture.write(
+        "a.ttl",
+        &format!("{PREFIXES}<{EX}a> a owl:Ontology .\n<{EX}C> a owl:Class .\n# {filler}\n"),
+    );
+    fixture.write(
+        "b.ofn",
+        &format!("Ontology(<{EX}b>\nDeclaration(Class(<{EX}C>))\n# {filler}\n)"),
+    );
+    let project = ProjectOntologies::within(fixture.path());
+    let scan = project
+        .with_header_limit(HeaderLimit::bytes(10_000))
+        .scan()
+        .await
+        .unwrap();
+    assert_eq!(files(&fixture, &scan), ["a.ttl", "b.ofn"]);
 }

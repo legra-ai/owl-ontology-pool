@@ -13,7 +13,7 @@ use super::{
     catalogs::{ProjectCatalog, ProjectCatalogs},
     scanner::Scanner,
 };
-use crate::{FileLocation, LoaderError, XmlCatalog, catalog::CatalogEntry};
+use crate::{FileLocation, HeaderLimit, LoaderError, XmlCatalog, catalog::CatalogEntry};
 
 /// Reads the catalogs a scan has found.
 pub(super) struct CatalogReader<'a> {
@@ -25,6 +25,7 @@ pub(super) struct CatalogReader<'a> {
     // bounded: one entry per file elsewhere that a catalog names.
     elsewhere: Vec<RegisteredOntology>,
     diagnostics: &'a mut Vec<ProjectDiagnostic>,
+    limit: HeaderLimit,
 }
 
 /// What is at a path a catalog names.
@@ -39,12 +40,14 @@ impl<'a> CatalogReader<'a> {
     pub(super) fn new(
         ontologies: &'a [RegisteredOntology],
         diagnostics: &'a mut Vec<ProjectDiagnostic>,
+        limit: HeaderLimit,
     ) -> Self {
         // A file of the project that could not be read is not read again.
         let looked_at = diagnostics
             .iter()
             .filter_map(|it| match it {
-                ProjectDiagnostic::Document { path, .. } => {
+                ProjectDiagnostic::Document { path, .. }
+                | ProjectDiagnostic::HeaderBeyondLimit { path, .. } => {
                     Some((path.to_path_buf(), Found::Unreadable))
                 }
                 _ => None,
@@ -55,6 +58,7 @@ impl<'a> CatalogReader<'a> {
             looked_at,
             elsewhere: Vec::new(),
             diagnostics,
+            limit,
         }
     }
 
@@ -104,7 +108,7 @@ impl<'a> CatalogReader<'a> {
         if let Some(found) = self.looked_at.get(file) {
             return *found;
         }
-        let found = match Self::read_file(file).await {
+        let found = match self.read_file(file).await {
             Ok(Some(ontology)) => {
                 self.elsewhere.push(ontology);
                 Found::Ontology
@@ -121,14 +125,14 @@ impl<'a> CatalogReader<'a> {
     }
 
     /// The ontology in `file`; none if the file does not exist.
-    async fn read_file(file: &Path) -> Result<Option<RegisteredOntology>, LoaderError> {
+    async fn read_file(&self, file: &Path) -> Result<Option<RegisteredOntology>, LoaderError> {
         let exists = async_fs_io::try_exists(file)
             .await
             .map_err(|error| LoaderError::file_system(file, error))?;
         if !exists {
             return Ok(None);
         }
-        match Scanner::read(file).await? {
+        match Scanner::read(file, self.limit).await? {
             Some(ontology) => Ok(Some(ontology)),
             None => {
                 let location = FileLocation::try_from_path(file)?.location()?;

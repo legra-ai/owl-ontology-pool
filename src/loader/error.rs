@@ -10,6 +10,8 @@ use std::{
 use async_fs_io::FsError;
 use owl_structural_model::{DocumentLocation, DocumentSyntax, ImportIri};
 
+use super::HeaderLimit;
+
 /// A boxed codec or mapping error, keeping its source chain.
 type Cause = Box<dyn Error + Send + Sync>;
 
@@ -70,6 +72,15 @@ pub enum LoaderError {
         /// What the header lacks.
         reason: &'static str,
     },
+    /// The part of a file that a scan reads ended before its ontology header
+    /// did. The file may hold data and no ontology.
+    #[error("{}: no complete ontology header in the first {limit}", path.display())]
+    HeaderBeyondLimit {
+        /// The file.
+        path: PathBuf,
+        /// How much of it was read.
+        limit: HeaderLimit,
+    },
     /// The codec rejected the document.
     #[error("{location}: {source}")]
     Decode {
@@ -98,9 +109,10 @@ impl LoaderError {
     #[must_use]
     pub fn path(&self) -> Option<&Path> {
         match self {
-            Self::Io { path, .. } | Self::Catalog { path, .. } | Self::UnknownSyntax(path) => {
-                Some(path)
-            }
+            Self::Io { path, .. }
+            | Self::Catalog { path, .. }
+            | Self::HeaderBeyondLimit { path, .. }
+            | Self::UnknownSyntax(path) => Some(path),
             _ => None,
         }
     }

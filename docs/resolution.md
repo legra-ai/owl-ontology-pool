@@ -67,8 +67,11 @@ the file you give to `ProjectOntologies::of`: if the project's rules leave
 it out, it is searched as well.
 
 **What is read.** Each file is read as far as its ontology header, which is
-at the top in practice. A file without an ontology, such as RDF data, is
-read to its end to know that. An RDF header must be in one place: a version
+at the top in practice. A file without an ontology, such as RDF data, would
+have to be read to its end to know that, so at most 16 MiB of each file is
+read. That is several hundred times the largest header in FIBO (33 KB). A
+file that reaches the limit is named among those that could not be read; set
+another limit with `ProjectOntologies::with_header_limit`. An RDF header must be in one place: a version
 IRI or a second ontology stated further down in the file is not noticed by
 the scan.
 

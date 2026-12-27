@@ -4,7 +4,7 @@ use std::path::Path;
 
 use owl_structural_model::ImportIri;
 
-use crate::LoaderError;
+use crate::{HeaderLimit, LoaderError};
 
 /// A part of a project the scan could not read. The scan goes on without
 /// it, so an ontology that is not found may be in there.
@@ -17,6 +17,15 @@ pub enum ProjectDiagnostic {
     /// A `.gitignore` file could not be read, so its patterns do not count.
     #[error("the ignore file was not read: {0}")]
     IgnoreFile(#[source] LoaderError),
+    /// A file was read as far as the [`HeaderLimit`] allows without coming to
+    /// the end of an ontology header. Most likely it is a large data file.
+    #[error("{}: no complete ontology header in the first {limit}", path.display())]
+    HeaderBeyondLimit {
+        /// The file.
+        path: Box<Path>,
+        /// How much of it was read.
+        limit: HeaderLimit,
+    },
     /// A Protégé catalog could not be read, or not all catalogs it chains to.
     #[error("the catalog was not read: {0}")]
     Catalog(#[source] LoaderError),
@@ -44,9 +53,10 @@ pub enum ProjectDiagnostic {
 
 impl ProjectDiagnostic {
     pub(super) fn document(path: &Path, error: LoaderError) -> Self {
-        Self::Document {
-            path: path.into(),
-            error,
+        let path = path.into();
+        match error {
+            LoaderError::HeaderBeyondLimit { limit, .. } => Self::HeaderBeyondLimit { path, limit },
+            error => Self::Document { path, error },
         }
     }
 
@@ -54,7 +64,9 @@ impl ProjectDiagnostic {
     #[must_use]
     pub fn path(&self) -> Option<&Path> {
         match self {
-            Self::Document { path, .. } | Self::CatalogEntry { path, .. } => Some(path),
+            Self::Document { path, .. }
+            | Self::HeaderBeyondLimit { path, .. }
+            | Self::CatalogEntry { path, .. } => Some(path),
             Self::Folder(error) | Self::IgnoreFile(error) | Self::Catalog(error) => error.path(),
         }
     }
@@ -62,7 +74,10 @@ impl ProjectDiagnostic {
     /// Whether `wanted` may be missing because of this.
     pub(crate) fn may_hide(&self, wanted: &ImportIri) -> bool {
         match self {
-            Self::Document { .. } | Self::Folder(_) | Self::Catalog(_) => true,
+            Self::Document { .. }
+            | Self::HeaderBeyondLimit { .. }
+            | Self::Folder(_)
+            | Self::Catalog(_) => true,
             Self::CatalogEntry { ontology, .. } => ontology == wanted,
             Self::IgnoreFile(_) => false,
         }
