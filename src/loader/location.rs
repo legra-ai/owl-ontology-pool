@@ -51,15 +51,16 @@ impl FileLocation {
     ///
     /// # Errors
     ///
-    /// Returns [`LoaderError::NotAFile`] when the encoded path is not an IRI.
+    /// Returns [`LoaderError::Io`] when the path is not Unicode or does not
+    /// form an IRI.
     pub fn location(&self) -> Result<DocumentLocation, LoaderError> {
-        let uri = FileUri::HERE.uri_of(&self.path.to_string_lossy());
-        let iri = Iri::parse_owned(uri).map_err(|_| {
-            LoaderError::io(
-                &self.path,
-                std::io::Error::other("the path does not form a file IRI"),
-            )
-        })?;
+        let refused = |reason| LoaderError::io(&self.path, std::io::Error::other(reason));
+        let path = self
+            .path
+            .to_str()
+            .ok_or_else(|| refused("the path is not Unicode"))?;
+        let iri = Iri::parse_owned(FileUri::HERE.uri_of(path))
+            .map_err(|_| refused("the path does not form a file IRI"))?;
         Ok(DocumentLocation::new(iri))
     }
 }

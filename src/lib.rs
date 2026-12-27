@@ -6,6 +6,8 @@ mod digest;
 #[cfg(feature = "local-files")]
 mod loader;
 mod pool;
+#[cfg(feature = "local-files")]
+mod project;
 mod registry;
 
 #[cfg(feature = "local-files")]
@@ -24,4 +26,6 @@ pub use pool::{
     InProcessPool, LoaderDeclarations, LoaderLookup, PoolConfig, PoolItems, PoolPin, PoolSettings,
     PoolStats, ScopeDeclarations, StubDeclarations, ThrashPolicy,
 };
+#[cfg(feature = "local-files")]
+pub use project::{ProjectDiagnostic, ProjectOntologies, ProjectScan, RegisteredOntology};
 pub use registry::{SessionRegistry, SessionRegistryBuilder, VersionPin};

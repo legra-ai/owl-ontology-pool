@@ -44,6 +44,17 @@ let loader = LocalLoader::builder()
     .build();
 ```
 
+You often need no catalog. `ProjectOntologies` finds the ontologies in the
+project of a file by itself:
+
+```rust,ignore
+let project = ProjectOntologies::of("ontologies/shop.ttl".as_ref()).await?;
+let loader = LocalLoader::builder().project(project).build();
+```
+
+See [How imports are resolved](resolution.md#finding-the-ontologies-of-a-project)
+for what is searched.
+
 ## 3. One registry per session
 
 ```rust,ignore
@@ -111,6 +122,7 @@ are counted apart: see [what the counters mean](memory.md#what-the-counters-mean
 | `RootNotFound` | The ontology you asked for has no catalog entry, file or directory document | Check the IRI, or add a catalog entry or directory |
 | `ImportNotFound` | No catalog entry, file or directory document for an import | Add a catalog entry or directory |
 | `Source(AmbiguousImport)` | Several documents in your directories declare the imported IRI | Add a `VersionPin`, or a catalog entry |
+| `Source(NotFoundAmongUnreadable)` | No document declares the import, but some files could not be read | Repair the files the error names; one of them may be the missing one |
 | `ContentChanged` | A file changed after it was first loaded | Resolve again with a new registry |
 | `Thrashing` | The program reloads the same ontology over and over | The error's report says which: `OntologyExceedsBudget` means the budget is smaller than that one ontology (raise it, or read the ontology once); `EvictedBetweenReads` means the ontology fits but the reading order keeps pushing it out (read in dependency order, or pin it). Never retry |
 | `NotAdmitted` | A handle was given to a pool that never admitted it | Use the handles of this pool's own resolutions |

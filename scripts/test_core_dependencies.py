@@ -15,6 +15,7 @@ FORBIDDEN_CRATES = {
     "blake3", "quick-xml", "tempfile", "owl-rdf-mapping", "rdf-structural-model-codec",
     "owl-functional-codec", "owl-xml-codec", "rdf-xml-codec", "rdf-turtle-codec",
     "rdf-jsonld-codec", "sort-governor",
+    "async-fs-io", "ignore",
 }
 ALLOWED_TOKIO_FEATURES = {"sync"}
 FORBIDDEN_SOURCE = re.compile(
@@ -62,7 +63,7 @@ def main() -> int:
     core = crates("--no-default-features")
     failures += [f"the core depends on {name}" for name in sorted(core & FORBIDDEN_CRATES)]
     default = crates()
-    for name in ("blake3", "quick-xml"):
+    for name in ("async-fs-io", "blake3", "ignore", "quick-xml"):
         if name not in default:
             failures.append(f"{name} is missing from the default tree: this check sees nothing")
     features = set(re.findall(

@@ -19,8 +19,8 @@ permalink: /limits/
 
 ## What it does not do
 
-- **No network.** Imports are found only through `file:` IRIs, catalogs and
-  directories. Nothing is downloaded.
+- **No network.** Imports are found only through `file:` IRIs, catalogs,
+  projects and directories. Nothing is downloaded.
 - **No reasoning or validation.** It hands you ontology annotations and
   axioms; what you do with them is up to you. [`owl-profile-validator`](https://github.com/legra-ai/owl-profile-validator)
   checks profiles.
@@ -33,7 +33,7 @@ permalink: /limits/
 
 ## Limits of memory
 
-The budget covers ontology annotations and axioms. Three things live outside
+The budget covers ontology annotations and axioms. A few things live outside
 it, and each is sized by something you should know about:
 
 - **Declarations on stubs.** `InProcessPool` keeps every admitted
@@ -49,6 +49,9 @@ it, and each is sized by something you should know about:
   ([formats.md](formats.md#how-much-is-held-while-reading)). It is released
   when the read ends, but a single RDF document larger than memory cannot
   be read.
+- **What a project scan found.** The path and the IRIs of each ontology
+  document, and one entry per file that could not be read. No statement of
+  an ontology is kept.
 - **Bookkeeping.** One stub per distinct content, one small record per
   (content, declaration context) pair that was read, and at most 4,096
   remembered reloads per content.

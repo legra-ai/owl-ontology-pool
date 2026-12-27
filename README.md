@@ -13,9 +13,9 @@ documents.
 This Rust library does two jobs:
 
 - A **registry** answers *which ontologies are in play*. Give it the
-  ontology you want, and it finds every import through XML catalogs (the
-  `catalog-v001.xml` files Protégé writes and FIBO ships) or by searching
-  directories, picks one version of each, and returns the import graph in
+  ontology you want, and it finds every import by searching the project the
+  file is in, through XML catalogs (the `catalog-v001.xml` files Protégé
+  writes and FIBO ships) or in directories you name, picks one version of each, and returns the import graph in
   the order you should read it.
 - A **pool** answers *where their statements live while you work*. It keeps
   each ontology's statements in memory at most once, even when ten editor
@@ -83,6 +83,27 @@ println!("{}", pool.stats());
 # }
 ```
 
+### Which file holds this ontology?
+
+You can also ask that alone, without loading anything:
+
+```rust,no_run
+use owl_ontology_pool::ProjectOntologies;
+use owl_structural_model::ImportIri;
+
+# async fn run(import: ImportIri) -> Result<(), Box<dyn std::error::Error>> {
+let project = ProjectOntologies::of("shop/orders.ttl".as_ref()).await?;
+for ontology in project.scan().await?.candidates(&import) {
+    println!("{}", ontology.path().display());
+}
+# Ok(())
+# }
+```
+
+It reads the header of every ontology file in the Git project of
+`orders.ttl`, once, and respects `.gitignore`
+([details](docs/resolution.md#finding-the-ontologies-of-a-project)).
+
 ## Cargo features
 
 | Feature | Default | Reads |
@@ -92,7 +113,7 @@ println!("{}", pool.stats());
 | `json-ld` | yes | JSON-LD (`.jsonld`), via `rdf-jsonld-codec` and `owl-rdf-mapping` |
 | `owl-functional` | yes | OWL Functional-Style Syntax (`.ofn`), via `owl-functional-codec` |
 | `owl-xml` | yes | OWL/XML (`.owx`), via `owl-xml-codec` |
-| `local-files` | yes, through every format | `LocalLoader`, `XmlCatalog`, `FileLocation`, `LoaderError`: ontologies read from local files |
+| `local-files` | yes, through every format | `LocalLoader`, `ProjectOntologies`, `XmlCatalog`, `FileLocation`, `LoaderError`: ontologies read from local files |
 | `byte-digest` | yes, through `local-files` | Derives `DocumentDigest` from a byte document's fingerprint (BLAKE3) |
 
 A plain dependency line gives you everything above:

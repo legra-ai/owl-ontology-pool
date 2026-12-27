@@ -99,13 +99,14 @@ async fn rdf_xml_matches_functional() {
 
 /// OWL 2 Mapping to RDF Graphs §3.1.2 allows a document exactly one
 /// ontology header. A document with two is refused when it is admitted,
-/// whichever header its syntax happens to state first.
+/// whichever header its syntax happens to state first, and neither name
+/// finds it: the error for both names the file.
 #[cfg(feature = "turtle")]
 #[tokio::test]
 async fn a_turtle_document_with_two_headers_is_refused() {
     for (first, second) in [("x", "y"), ("y", "x")] {
         let fixture = Fixture::new();
-        fixture.write(
+        let file = fixture.write(
             "x.ttl",
             &format!(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
@@ -114,17 +115,28 @@ async fn a_turtle_document_with_two_headers_is_refused() {
             ),
         );
         let pool = common::pool(owl_ontology_pool::MemoryBudget::mebibytes(16));
-        let failure = fixture
-            .registry(&pool)
-            .resolve(&import("x"))
-            .await
-            .unwrap_err();
+        let registry = fixture.registry(&pool);
+        let location = owl_ontology_pool::FileLocation::try_from_path(&file)
+            .and_then(|file| file.location())
+            .unwrap();
+        let named = owl_structural_model::ImportIri::new(location.iri().clone());
+        let failure = registry.resolve(&named).await.unwrap_err();
         assert!(
             matches!(
                 failure,
                 owl_structural_model::RegistryError::Source(
                     owl_ontology_pool::LoaderError::Header { .. }
                 )
+            ),
+            "{failure:?}"
+        );
+        let failure = registry.resolve(&import("x")).await.unwrap_err();
+        assert!(
+            matches!(
+                &failure,
+                owl_structural_model::RegistryError::Source(
+                    owl_ontology_pool::LoaderError::NotFoundAmongUnreadable { unreadable, .. }
+                ) if *unreadable == [file]
             ),
             "{failure:?}"
         );

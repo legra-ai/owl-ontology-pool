@@ -1,6 +1,5 @@
 //! Loaders over local files: catalogs, directories and syntax codecs.
 
-mod directory;
 mod error;
 mod file_uri;
 mod fingerprint;
@@ -10,6 +9,7 @@ mod items;
 mod local;
 mod locate;
 mod location;
+mod name;
 #[cfg(feature = "owl-xml")]
 mod owl_xml;
 #[cfg(feature = "rdf-mapping")]
@@ -25,6 +25,7 @@ pub use error::LoaderError;
 pub use items::DocumentItems;
 pub use local::{LocalLoader, LocalLoaderBuilder};
 pub use location::FileLocation;
+pub(crate) use name::DocumentName;
 pub use refusals::{MappingRefusals, RefusalTally};
 #[cfg(feature = "rdf-mapping")]
 pub use refused_statement::{RefusalKind, RefusalObserver, RefusedStatement};
