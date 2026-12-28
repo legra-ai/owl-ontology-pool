@@ -11,7 +11,7 @@ use owl_structural_model::{
 };
 
 use super::{
-    common::{Fixture, import, iri},
+    common::{Fixture, formats, import, iri},
     ontology, relative,
 };
 
@@ -59,7 +59,7 @@ async fn locate(
     elsewhere: &Elsewhere,
     name: &ImportIri,
 ) -> Result<Option<DocumentSource>, LoaderError> {
-    let builder = LocalLoader::builder().directory(folder);
+    let builder = LocalLoader::reading(formats()).directory(folder);
     let loader = builder.locator(elsewhere, Substitutions::default()).build();
     loader.locate(name).await
 }
@@ -125,9 +125,9 @@ async fn an_answer_that_a_broken_local_file_may_contradict_is_reported() {
     ontology(&fixture, "copies/b.ofn", "b");
     let copy = source(&fixture.path().join("copies/b.ofn"));
     let elsewhere = Elsewhere::offering([copy.clone()]);
-    let project = ProjectOntologies::within(fixture.path().join("project"));
+    let project = ProjectOntologies::within(fixture.path().join("project"), formats());
     let substitutions = Substitutions::default();
-    let loader = LocalLoader::builder()
+    let loader = LocalLoader::reading(formats())
         .project(project.clone())
         .locator(&elsewhere, substitutions.clone())
         .build();
@@ -164,7 +164,7 @@ async fn a_project_and_a_catalog_are_locators() {
     fixture.functional("1.ofn", "a", Some("a/1"), &[], &[]);
     fixture.functional("2.ofn", "a", Some("a/2"), &[], &[]);
     ontology(&fixture, "b.ofn", "b");
-    let project = ProjectOntologies::within(fixture.path());
+    let project = ProjectOntologies::within(fixture.path(), formats());
     let found = project.candidates(&import("a")).await.unwrap();
     let found: Vec<_> = found
         .iter()

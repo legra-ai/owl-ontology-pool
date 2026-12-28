@@ -95,7 +95,6 @@ async fn annotations_in(file: &str, text: &str) -> Vec<Annotation> {
     annotations_of(&body)
 }
 
-#[cfg(feature = "owl-functional")]
 #[tokio::test]
 async fn functional_syntax_yields_annotations_before_axioms_with_nested_ones() {
     let fixture = Fixture::new();
@@ -114,7 +113,6 @@ async fn functional_syntax_yields_annotations_before_axioms_with_nested_ones() {
     assert!(body[2].as_axiom().is_some());
 }
 
-#[cfg(all(feature = "owl-functional", feature = "owl-xml"))]
 #[tokio::test]
 async fn owl_xml_matches_functional() {
     let text = format!(
@@ -130,7 +128,6 @@ async fn owl_xml_matches_functional() {
     assert_eq!(annotations_in("x.owx", &text).await, reference().await);
 }
 
-#[cfg(all(feature = "owl-functional", feature = "owl-xml"))]
 #[tokio::test]
 async fn owl_xml_refuses_an_ontology_annotation_after_an_axiom() {
     let fixture = Fixture::new();
@@ -147,12 +144,15 @@ async fn owl_xml_refuses_an_ontology_annotation_after_an_axiom() {
     let registry = fixture.registry(&common::pool(MemoryBudget::mebibytes(16)));
     let failure = registry.resolve(&import("x")).await.unwrap_err();
     assert!(
-        matches!(failure, RegistryError::Source(LoaderError::Decode { .. })),
+        matches!(
+            &failure,
+            RegistryError::Source(LoaderError::Format(document))
+                if document.error().kind() == owl_structural_model::FormatErrorKind::Decode
+        ),
         "{failure:?}"
     );
 }
 
-#[cfg(all(feature = "owl-functional", feature = "rdf-xml"))]
 #[tokio::test]
 async fn rdf_xml_matches_functional() {
     let text = format!(
@@ -204,7 +204,6 @@ fn triples(prefixes: bool) -> String {
     )
 }
 
-#[cfg(all(feature = "owl-functional", feature = "turtle"))]
 #[tokio::test]
 async fn turtle_matches_functional() {
     assert_eq!(
@@ -213,7 +212,6 @@ async fn turtle_matches_functional() {
     );
 }
 
-#[cfg(all(feature = "owl-functional", feature = "turtle"))]
 #[tokio::test]
 async fn n_triples_matches_functional() {
     assert_eq!(
@@ -222,7 +220,6 @@ async fn n_triples_matches_functional() {
     );
 }
 
-#[cfg(all(feature = "owl-functional", feature = "json-ld"))]
 #[tokio::test]
 async fn json_ld_matches_functional() {
     let text = format!(
@@ -242,7 +239,6 @@ async fn json_ld_matches_functional() {
 /// axiom read from the node's own triples, between its annotations. The
 /// body passes it on where the mapper yields it; nothing is held back to
 /// put the annotations first.
-#[cfg(feature = "turtle")]
 #[tokio::test]
 async fn an_axiom_of_the_ontology_node_interleaves_with_its_annotations() {
     let fixture = Fixture::new();
@@ -271,7 +267,6 @@ async fn an_axiom_of_the_ontology_node_interleaves_with_its_annotations() {
     );
 }
 
-#[cfg(feature = "owl-functional")]
 #[tokio::test]
 async fn annotations_are_reloaded_after_eviction() {
     let fixture = Fixture::new();
@@ -308,7 +303,6 @@ async fn annotations_are_reloaded_after_eviction() {
     assert!(stats.peak() <= stats.budget().limit(), "{stats}");
 }
 
-#[cfg(feature = "owl-functional")]
 #[tokio::test]
 async fn annotations_count_toward_the_memory_of_their_ontology() {
     let note = "n".repeat(4096);

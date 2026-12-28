@@ -1,7 +1,10 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directory: /
+    # The second is a workspace of its own that no other job builds.
+    directories:
+      - /
+      - /integration-tests/fibo
     schedule:
       interval: cron
       cronjob: "2 16 * * *"

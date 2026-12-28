@@ -1,6 +1,6 @@
 //! Deduplication, eviction, reload and digest verification of the pool.
 
-#![cfg(feature = "owl-functional")]
+#![cfg(feature = "local-files")]
 
 mod common;
 

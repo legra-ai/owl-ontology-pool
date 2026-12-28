@@ -1,12 +1,7 @@
 //! Documents that earlier versions of the codecs refused, or read as another
 //! ontology, reach the caller as they are.
 
-#![cfg(all(
-    feature = "owl-functional",
-    feature = "owl-xml",
-    feature = "rdf-xml",
-    feature = "turtle"
-))]
+#![cfg(feature = "local-files")]
 
 mod common;
 

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use owl_structural_model::DocumentSyntax;
+use owl_structural_model::{DocumentSource, DocumentSyntax};
 use quick_xml::{
     NsReader,
     events::{BytesStart, Event},
@@ -10,7 +10,7 @@ use quick_xml::{
 };
 use tokio::io::AsyncReadExt;
 
-use super::{LoaderError, regular_file::RegularFile};
+use super::{FileLocation, LoaderError, regular_file::RegularFile};
 
 /// How many leading bytes are inspected for XML and Functional documents.
 const SNIFF_BYTES: u64 = 8192;
@@ -18,9 +18,24 @@ const OWL: &str = "http://www.w3.org/2002/07/owl#";
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 
 /// A file's syntax, as far as its name and first bytes tell.
-pub(super) struct SyntaxSniffer;
+pub(crate) struct SyntaxSniffer;
 
 impl SyntaxSniffer {
+    const HTML: &str = "html";
+    const HTM: &str = "htm";
+    const XHTML: &str = "xhtml";
+
+    /// Whether `path` is an HTML page by its name. A page is read only when
+    /// somebody names it: most pages in a folder are documentation, so finding
+    /// one says nothing about an ontology in it.
+    pub(crate) fn is_page(path: &Path) -> bool {
+        path.extension().is_some_and(|extension| {
+            [Self::HTML, Self::HTM, Self::XHTML]
+                .iter()
+                .any(|page| extension.eq_ignore_ascii_case(page))
+        })
+    }
+
     /// The syntax of `path`, or `None` when it is not an ontology document
     /// this loader recognises.
     pub(super) async fn detect(path: &Path) -> Result<Option<DocumentSyntax>, LoaderError> {
@@ -35,9 +50,22 @@ impl SyntaxSniffer {
             Some("ttl") => Some(DocumentSyntax::Turtle),
             Some("nt") => Some(DocumentSyntax::NTriples),
             Some("jsonld") => Some(DocumentSyntax::JsonLd),
+            Some("owj") => Some(DocumentSyntax::OwlJson),
+            Some("n3") => Some(DocumentSyntax::N3),
+            Some("obo") => Some(DocumentSyntax::Obo),
+            Some(Self::HTML | Self::HTM | Self::XHTML) => Some(DocumentSyntax::Rdfa),
             Some("rdf" | "rdfs" | "owl" | "xml") => Self::sniff(path).await?,
             _ => None,
         })
+    }
+
+    /// The source for a local file, with its syntax detected.
+    pub(crate) async fn source_of(path: &Path) -> Result<Option<DocumentSource>, LoaderError> {
+        let Some(syntax) = Self::detect(path).await? else {
+            return Ok(None);
+        };
+        let location = FileLocation::try_from_path(path)?.location()?;
+        Ok(Some(DocumentSource::new(location, syntax)))
     }
 
     async fn sniff(path: &Path) -> Result<Option<DocumentSyntax>, LoaderError> {

@@ -16,11 +16,9 @@ pub use catalog::XmlCatalog;
 pub use digest::DocumentDigest;
 #[cfg(feature = "local-files")]
 pub use loader::{
-    DocumentItems, FileLocation, HeaderLimit, LoaderError, LocalLoader, LocalLoaderBuilder,
-    MappingRefusals, RefusalTally, Substitution, Substitutions,
+    DocumentFailure, DocumentFile, DocumentItems, DocumentReader, FileLocation, HeaderLimit,
+    LoaderError, LocalLoader, LocalLoaderBuilder, Substitution, Substitutions,
 };
-#[cfg(feature = "rdf-mapping")]
-pub use loader::{RefusalKind, RefusalObserver, RefusedStatement};
 pub use locator::{NoLocator, OntologyCandidate, OntologyLocator};
 pub use owl_structural_model::{ApproxBytes, MemoryBudget};
 pub use pool::{

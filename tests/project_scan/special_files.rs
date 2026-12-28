@@ -6,7 +6,10 @@ use owl_ontology_pool::{
     LoaderError, ProjectDiagnostic, ProjectOntologies, ProjectScan, XmlCatalog,
 };
 
-use super::{common::Fixture, files, ontology, relative};
+use super::{
+    common::{Fixture, formats},
+    files, ontology, relative,
+};
 
 fn pipe(fixture: &Fixture, name: &str) {
     let made = Command::new("mkfifo")
@@ -17,7 +20,7 @@ fn pipe(fixture: &Fixture, name: &str) {
 
 /// The scan of the fixture, which must not wait for a writer of `pipe`.
 async fn scan(fixture: &Fixture, pipe: &str) -> Arc<ProjectScan> {
-    let project = ProjectOntologies::within(fixture.path());
+    let project = ProjectOntologies::within(fixture.path(), formats());
     let scan = tokio::time::timeout(Duration::from_secs(20), project.scan()).await;
     if scan.is_err() {
         release(&fixture.path().join(pipe));
@@ -113,7 +116,7 @@ async fn a_catalog_may_name_a_link_to_a_regular_file() {
         "project/catalog-v001.xml",
         "<catalog><uri name=\"http://example.org/b\" uri=\"b.ofn\"/></catalog>",
     );
-    let project = ProjectOntologies::within(fixture.path().join("project"));
+    let project = ProjectOntologies::within(fixture.path().join("project"), formats());
     let scan = project.scan().await.unwrap();
     assert_eq!(scan.diagnostics().len(), 0);
     assert_eq!(scan.elsewhere().len(), 1);

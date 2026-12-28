@@ -35,8 +35,8 @@ and the pool does the rest.
 
 ## What to depend on
 
-The file loader, the XML catalog and the five syntaxes are Cargo features,
-on by default. For your own storage you need none of them:
+The file loader and the XML catalog are Cargo features, on by default. For your
+own storage you need neither:
 
 ```toml
 owl-ontology-pool = { version = "0.0", default-features = false }

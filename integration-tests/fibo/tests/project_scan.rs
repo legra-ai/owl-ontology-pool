@@ -6,7 +6,7 @@ use std::{path::Path, time::Instant};
 
 use futures_util::StreamExt;
 use owl_ontology_pool::{LocalLoader, ProjectOntologies};
-use owl_ontology_pool_fibo::{FiboRelease, PeakRss};
+use owl_ontology_pool_fibo::{FiboRelease, PeakRss, formats::formats};
 use owl_structural_model::OntologyLoader;
 
 #[tokio::test(flavor = "current_thread")]
@@ -20,7 +20,7 @@ async fn a_scan_finds_every_fibo_ontology_under_its_name() {
         },
         Into::into,
     );
-    let project = ProjectOntologies::within(&tree);
+    let project = ProjectOntologies::within(&tree, formats());
     let before = PeakRss::now().expect("resident set size");
     let started = Instant::now();
     let scan = project.scan().await.expect("scan");
@@ -44,7 +44,7 @@ async fn a_scan_finds_every_fibo_ontology_under_its_name() {
         scan.ontologies().len() > 180,
         "FIBO has about 300 documents"
     );
-    let loader = LocalLoader::builder().build();
+    let loader = LocalLoader::reading(formats()).build();
     let started = Instant::now();
     let (mut declarations, mut by_namespace) = (0, 0);
     // The declarations whose document the namespace does not name.
@@ -70,7 +70,12 @@ async fn a_scan_finds_every_fibo_ontology_under_its_name() {
     for term in &missed {
         let mut kinds = Vec::new();
         for candidate in scan.candidates_for_term(term) {
-            kinds.push(candidate.declared_kinds(term).await.expect("document"));
+            kinds.push(
+                candidate
+                    .declared_kinds(&formats(), term)
+                    .await
+                    .expect("document"),
+            );
         }
         match kinds.as_slice() {
             [] => unknown += 1,
@@ -86,8 +91,12 @@ async fn a_scan_finds_every_fibo_ontology_under_its_name() {
     let term = missed
         .pop()
         .expect("FIBO declares terms of other namespaces");
+    let formats = formats();
     let started = Instant::now();
-    let found = scan.declaring_term(&term).collect::<Vec<_>>().await;
+    let found = scan
+        .declaring_term(&formats, &term)
+        .collect::<Vec<_>>()
+        .await;
     assert!(!found.is_empty() && found.iter().all(Result::is_ok));
     println!(
         "search of every document for one term {:?}",

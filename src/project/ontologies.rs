@@ -5,6 +5,8 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+use owl_structural_model::OntologyFormat;
+
 use super::{ProjectScan, folder::ScanFolder, scanner::Scanner};
 use crate::{HeaderLimit, LoaderError};
 
@@ -12,10 +14,10 @@ use crate::{HeaderLimit, LoaderError};
 ///
 /// ```no_run
 /// use owl_ontology_pool::ProjectOntologies;
-/// # use owl_structural_model::ImportIri;
+/// # use owl_structural_model::{ImportIri, OntologyFormat};
 ///
-/// # async fn run(import: ImportIri) -> Result<(), owl_ontology_pool::LoaderError> {
-/// let project = ProjectOntologies::of("shop/orders.ttl".as_ref()).await?;
+/// # async fn run(import: ImportIri, formats: impl OntologyFormat) -> Result<(), owl_ontology_pool::LoaderError> {
+/// let project = ProjectOntologies::of("shop/orders.ttl".as_ref(), formats).await?;
 /// for ontology in project.scan().await?.candidates(&import) {
 ///     println!("{}", ontology.path().display());
 /// }
@@ -23,15 +25,28 @@ use crate::{HeaderLimit, LoaderError};
 /// # }
 /// ```
 ///
+/// HTML pages are passed over and not reported, also when one of the formats
+/// reads RDFa: most pages in a project are documentation. A page that a
+/// catalog or a `file:` IRI names is read. Every other file with the extension
+/// of an ontology that no format reads is one of the
+/// [`diagnostics`](ProjectScan::diagnostics).
+///
 /// The files are read at the first [`scan`](Self::scan), once; every clone
 /// shares the result. Changes to files are seen after
 /// [`refresh`](Self::refresh). The result is kept in memory; nothing is
 /// written.
-#[derive(Debug, Clone)]
-pub struct ProjectOntologies(Arc<Shared>);
+#[derive(Debug)]
+pub struct ProjectOntologies<F>(Arc<Shared<F>>);
+
+impl<F> Clone for ProjectOntologies<F> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
 
 #[derive(Debug)]
-struct Shared {
+struct Shared<F> {
+    formats: F,
     folder: ScanFolder,
     limit: HeaderLimit,
     /// The latest scan; never locked across an await.
@@ -40,7 +55,7 @@ struct Shared {
     scanning: tokio::sync::Mutex<()>,
 }
 
-impl ProjectOntologies {
+impl<F> ProjectOntologies<F> {
     /// The project that `file` is in: the nearest folder above it that holds
     /// `.git`. Without one, the file's own folder and the folders below it.
     /// Only looks for `.git`; reads no ontology.
@@ -53,10 +68,11 @@ impl ProjectOntologies {
     /// # Errors
     ///
     /// Returns [`LoaderError::Io`] when a folder above cannot be read.
-    pub async fn of(file: &Path) -> Result<Self, LoaderError> {
+    pub async fn of(file: &Path, formats: F) -> Result<Self, LoaderError> {
         Ok(Self::new(
             ScanFolder::of_file(file).await?,
             HeaderLimit::default(),
+            formats,
         ))
     }
 
@@ -64,20 +80,28 @@ impl ProjectOntologies {
     /// `.gitignore` files inside `folder` count, so a folder that is ignored
     /// or hidden itself can be named here.
     #[must_use]
-    pub fn within(folder: impl Into<PathBuf>) -> Self {
-        Self::new(ScanFolder::Named(folder.into()), HeaderLimit::default())
+    pub fn within(folder: impl Into<PathBuf>, formats: F) -> Self {
+        Self::new(
+            ScanFolder::Named(folder.into()),
+            HeaderLimit::default(),
+            formats,
+        )
     }
 
     /// The same folder, reading at most `limit` of each file to find its
     /// ontology header; [`HeaderLimit::default`] otherwise. The result shares
     /// no scan with `self`.
     #[must_use]
-    pub fn with_header_limit(&self, limit: HeaderLimit) -> Self {
-        Self::new(self.0.folder.clone(), limit)
+    pub fn with_header_limit(&self, limit: HeaderLimit) -> Self
+    where
+        F: Clone,
+    {
+        Self::new(self.0.folder.clone(), limit, self.0.formats.clone())
     }
 
-    fn new(folder: ScanFolder, limit: HeaderLimit) -> Self {
+    fn new(folder: ScanFolder, limit: HeaderLimit, formats: F) -> Self {
         Self(Arc::new(Shared {
+            formats,
             folder,
             limit,
             latest: Mutex::new(None),
@@ -90,7 +114,9 @@ impl ProjectOntologies {
     pub fn folder(&self) -> &Path {
         self.0.folder.path()
     }
+}
 
+impl<F: OntologyFormat> ProjectOntologies<F> {
     /// What the latest scan found; scans if none was made yet. Concurrent
     /// callers wait for the same scan.
     ///
@@ -124,7 +150,7 @@ impl ProjectOntologies {
     }
 
     async fn scan_now(&self) -> Result<Arc<ProjectScan>, LoaderError> {
-        let scan = Arc::new(Scanner::scan(&self.0.folder, self.0.limit).await?);
+        let scan = Arc::new(Scanner::scan(&self.0.formats, &self.0.folder, self.0.limit).await?);
         let mut latest = self.0.latest.lock().unwrap_or_else(PoisonError::into_inner);
         *latest = Some(Arc::clone(&scan));
         Ok(scan)

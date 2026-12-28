@@ -9,9 +9,8 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
-# `default` is what every other CI step builds; `rdf-mapping` is the shared
-# part of the RDF syntaxes and is documented as not useful on its own.
-SKIPPED = {"default", "rdf-mapping"}
+# `default` is what every other CI step builds.
+SKIPPED = {"default"}
 
 
 def cargo(*arguments: str) -> bool:

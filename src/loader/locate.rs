@@ -4,10 +4,12 @@ use std::{io::ErrorKind, path::Path, sync::Arc};
 
 use owl_structural_model::{DocumentLocation, DocumentSource, ImportIri};
 
-use super::{FileLocation, LoaderError, LocalLoader, Substitution};
+use owl_structural_model::OntologyFormat;
+
+use super::{FileLocation, LoaderError, LocalLoader, Substitution, SyntaxSniffer};
 use crate::{OntologyLocator, ProjectScan, RegisteredOntology};
 
-impl<L: OntologyLocator> LocalLoader<L> {
+impl<F: OntologyFormat, L: OntologyLocator> LocalLoader<F, L> {
     /// A `file:` IRI, then the catalogs, then the projects, then the further
     /// locator.
     pub(super) async fn find(
@@ -20,7 +22,7 @@ impl<L: OntologyLocator> LocalLoader<L> {
         if let Some(file) = &file
             && Self::is_file(file.path()).await?
         {
-            return LocalLoader::source_of(file.path()).await;
+            return SyntaxSniffer::source_of(file.path()).await;
         }
         for catalog in self.catalogs() {
             if let Some(source) = catalog.source(import).await? {

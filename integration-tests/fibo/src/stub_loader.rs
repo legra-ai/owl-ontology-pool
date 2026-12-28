@@ -14,16 +14,18 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use owl_ontology_pool::{DocumentItems, FileLocation, LoaderError, LocalLoader};
+use owl_ontology_pool::{DocumentFile, DocumentItems, FileLocation, LoaderError, LocalLoader};
 use owl_structural_model::{
     DeclarationContext, DeclarationFacts, DocumentSource, DocumentSummary, DocumentSyntax,
-    ImportIri, OntologyLoader, OpenedDocument, SourceFingerprint,
+    ImportIri, OntologyFormat, OntologyLoader, OpenedDocument, SourceFingerprint,
 };
+
+use crate::formats::Formats;
 
 /// A [`LocalLoader`] that stubs the imports it cannot locate.
 #[derive(Debug)]
 pub struct StubbingLoader {
-    inner: LocalLoader,
+    inner: LocalLoader<Formats>,
     stubs: PathBuf,
     // bounded: one entry per import missing from the release.
     created: Mutex<BTreeSet<String>>,
@@ -32,7 +34,7 @@ pub struct StubbingLoader {
 impl StubbingLoader {
     /// Stub missing imports of `inner` under the directory `stubs`.
     #[must_use]
-    pub fn new(inner: LocalLoader, stubs: PathBuf) -> Self {
+    pub fn new(inner: LocalLoader<Formats>, stubs: PathBuf) -> Self {
         Self {
             inner,
             stubs,
@@ -81,7 +83,8 @@ impl OntologyLoader for StubbingLoader {
     type Error = LoaderError;
     type Fingerprint = SourceFingerprint;
     type Declarations = DeclarationFacts;
-    type Items<D: DeclarationContext + 'static> = DocumentItems;
+    type Items<D: DeclarationContext + 'static> =
+        DocumentItems<<Formats as OntologyFormat>::Items<DocumentFile, D>>;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
         match self.inner.locate(import).await? {
@@ -105,7 +108,7 @@ impl OntologyLoader for StubbingLoader {
         &self,
         source: &DocumentSource,
         declarations: D,
-    ) -> Result<OpenedDocument<DocumentItems>, LoaderError> {
+    ) -> Result<OpenedDocument<Self::Items<D>>, LoaderError> {
         self.inner.open(source, declarations).await
     }
 }

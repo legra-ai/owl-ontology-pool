@@ -1,9 +1,10 @@
 """Check that the generic pool core stays dependency-minimal and file-free.
 
 With `default-features = false` the crate must not pull the file loader's
-dependencies (`blake3`, `quick-xml`, the syntax codecs), must use Tokio for
+dependencies (`blake3`, `quick-xml`), must use Tokio for
 its `sync` primitives only (no `fs`, no runtime), and its always-compiled
-modules must not name any file, network or process API.
+modules must not name any file, network or process API. No feature may
+bring a codec.
 """
 from pathlib import Path
 import re
@@ -11,12 +12,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-FORBIDDEN_CRATES = {
-    "blake3", "quick-xml", "tempfile", "owl-rdf-mapping", "rdf-structural-model-codec",
-    "owl-functional-codec", "owl-xml-codec", "rdf-xml-codec", "rdf-turtle-codec",
-    "rdf-jsonld-codec", "sort-governor",
-    "async-fs-io", "ignore",
-}
+FORBIDDEN_CRATES = {"async-fs-io", "blake3", "ignore", "quick-xml", "tempfile"}
+# An application chooses its codecs; no feature of this crate brings one.
+CODEC = re.compile(r".*-codec|owl-rdf-mapping")
 ALLOWED_TOKIO_FEATURES = {"sync"}
 FORBIDDEN_SOURCE = re.compile(
     r"\b(std::fs|tokio::fs|std::net|tokio::net|std::process|tokio::process|tokio::io|"
@@ -63,6 +61,8 @@ def main() -> int:
     core = crates("--no-default-features")
     failures += [f"the core depends on {name}" for name in sorted(core & FORBIDDEN_CRATES)]
     default = crates()
+    failures += [f"the library depends on the codec {name}"
+                 for name in sorted(crates("--all-features")) if CODEC.fullmatch(name)]
     for name in ("async-fs-io", "blake3", "ignore", "quick-xml"):
         if name not in default:
             failures.append(f"{name} is missing from the default tree: this check sees nothing")

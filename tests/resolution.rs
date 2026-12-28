@@ -1,7 +1,7 @@
 //! Import resolution: catalogs, directories, version pins, cycles and
 //! divergent ontologies.
 
-#![cfg(feature = "owl-functional")]
+#![cfg(feature = "local-files")]
 
 mod common;
 
@@ -39,7 +39,9 @@ async fn catalogs_and_chained_catalogs_resolve_imports() {
     );
     let catalog = XmlCatalog::load(&catalog).await.unwrap();
     assert_eq!(catalog.len(), 2);
-    let loader = LocalLoader::builder().catalog(catalog).build();
+    let loader = LocalLoader::reading(common::formats())
+        .catalog(catalog)
+        .build();
     let registry = SessionRegistry::builder(pool(), loader).build();
     match registry.resolve(&import("a")).await {
         Err(RegistryError::ImportNotFound {
@@ -62,8 +64,13 @@ async fn catalogs_and_chained_catalogs_resolve_imports() {
     let catalog = XmlCatalog::load(&fixture.path().join("catalog-v001.xml"))
         .await
         .unwrap();
-    let registry =
-        SessionRegistry::builder(pool(), LocalLoader::builder().catalog(catalog).build()).build();
+    let registry = SessionRegistry::builder(
+        pool(),
+        LocalLoader::reading(common::formats())
+            .catalog(catalog)
+            .build(),
+    )
+    .build();
     let resolution = registry.resolve(&import("a")).await.unwrap();
     assert_eq!(resolution.graph().components_in_dependency_order().len(), 3);
     assert_eq!(resolution.diagnostics().len(), 0);
@@ -92,7 +99,9 @@ async fn catalog_references_are_uris_or_plain_paths() {
         ),
     );
     let catalog = XmlCatalog::load(&catalog).await.unwrap();
-    let loader = LocalLoader::builder().catalog(catalog).build();
+    let loader = LocalLoader::reading(common::formats())
+        .catalog(catalog)
+        .build();
     let registry = SessionRegistry::builder(pool(), loader).build();
     let resolution = registry.resolve(&import("a")).await.unwrap();
     assert_eq!(resolution.graph().components_in_dependency_order().len(), 4);
@@ -194,7 +203,8 @@ async fn a_root_can_be_named_by_its_file() {
     let path = fixture.functional("a.ofn", "a", None, &[], &["A"]);
     let file = owl_ontology_pool::FileLocation::try_from_path(&path).unwrap();
     let root = owl_structural_model::ImportIri::new(file.location().unwrap().iri().clone());
-    let registry = SessionRegistry::builder(pool(), LocalLoader::builder().build()).build();
+    let registry =
+        SessionRegistry::builder(pool(), LocalLoader::reading(common::formats()).build()).build();
     let resolution = registry.resolve(&root).await.unwrap();
     assert_eq!(
         resolution

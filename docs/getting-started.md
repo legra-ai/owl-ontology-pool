@@ -9,7 +9,9 @@ permalink: /getting-started/
 ## Add the dependency
 
 ```sh
-cargo add owl-ontology-pool owl-structural-model futures-util
+cargo add owl-ontology-pool futures-util
+cargo add owl-structural-model --features format
+cargo add owl-functional-codec owl-xml-codec # the codecs of your choice
 ```
 
 What you read from an ontology are values of
@@ -32,13 +34,24 @@ let pool = InProcessPool::new(MemoryBudget::mebibytes(512));
 Clone the pool to share it; every clone is the same pool. There is no
 global pool: pass it to whatever needs it.
 
-## 2. A loader that knows where your files are
+## 2. The formats that you want to read
+
+The library contains no parser. A *format* is a small file in your program that
+connects a codec. Copy the ones you need from
+[`tests/common/formats`](https://github.com/legra-ai/owl-ontology-pool/tree/main/tests/common/formats),
+or write one ([File formats](formats.md)). Several formats are a tuple:
+
+```rust,ignore
+let formats = (FunctionalFormat, OwlXmlFormat);
+```
+
+## 3. A loader that knows where your files are
 
 ```rust,ignore
 use owl_ontology_pool::{LocalLoader, XmlCatalog};
 
 let catalog = XmlCatalog::load("ontologies/catalog-v001.xml".as_ref()).await?;
-let loader = LocalLoader::builder()
+let loader = LocalLoader::reading(formats)
     .catalog(catalog)              // checked first, in order
     .directory("ontologies/extra") // then documents found here
     .build();
@@ -48,14 +61,14 @@ You often need no catalog. `ProjectOntologies` finds the ontologies in the
 project of a file by itself:
 
 ```rust,ignore
-let project = ProjectOntologies::of("ontologies/shop.ttl".as_ref()).await?;
-let loader = LocalLoader::builder().project(project).build();
+let project = ProjectOntologies::of("ontologies/shop.ttl".as_ref(), formats).await?;
+let loader = LocalLoader::reading(formats).project(project).build();
 ```
 
 See [How imports are resolved](resolution.md#finding-the-ontologies-of-a-project)
 for what is searched.
 
-## 3. One registry per session
+## 4. One registry per session
 
 ```rust,ignore
 use owl_ontology_pool::{SessionRegistry, VersionPin};
@@ -65,7 +78,7 @@ let registry = SessionRegistry::builder(pool.clone(), loader)
     .build();
 ```
 
-## 4. Resolve, then read in dependency order
+## 5. Resolve, then read in dependency order
 
 ```rust,ignore
 use futures_util::StreamExt;
@@ -102,7 +115,7 @@ annotations, keep the items for which `DocumentItem::as_ontology_annotation`
 answers and read to the end. If you only want axioms,
 `DocumentItem::into_axiom` skips the rest.
 
-## 5. Look at what the pool did
+## 6. Look at what the pool did
 
 ```rust,ignore
 println!("{}", pool.stats());
@@ -126,4 +139,5 @@ are counted apart: see [what the counters mean](memory.md#what-the-counters-mean
 | `ContentChanged` | A file changed after it was first loaded | Resolve again with a new registry |
 | `Thrashing` | The program reloads the same ontology over and over | The error's report says which: `OntologyExceedsBudget` means the budget is smaller than that one ontology (raise it, or read the ontology once); `EvictedBetweenReads` means the ontology fits but the reading order keeps pushing it out (read in dependency order, or pin it). Never retry |
 | `NotAdmitted` | A handle was given to a pool that never admitted it | Use the handles of this pool's own resolutions |
+| `Source(NoFormat)` | None of your formats reads the syntax of the file; the error names it | Add a format for it |
 | `Source(..)` | The file could not be read or parsed | See the wrapped `LoaderError` |

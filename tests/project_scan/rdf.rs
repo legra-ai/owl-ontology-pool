@@ -6,7 +6,7 @@ use owl_ontology_pool::{
 use owl_structural_model::OntologyLoader;
 
 use super::{
-    common::{EX, Fixture, import, iri},
+    common::{EX, Fixture, formats, import, iri},
     files, relative,
 };
 
@@ -26,7 +26,7 @@ async fn a_document_is_read_no_further_than_its_header() {
              <owl:Ontology rdf:about=\"{EX}p\"/><owl:Class rdf:about=\"{EX}C\"/></rdf:RDF>"
         ),
     );
-    let scan = ProjectOntologies::within(fixture.path())
+    let scan = ProjectOntologies::within(fixture.path(), formats())
         .scan()
         .await
         .unwrap();
@@ -60,7 +60,7 @@ async fn data_is_passed_over_and_a_broken_file_is_a_diagnostic() {
         "good.ttl",
         &format!("{PREFIXES}<{EX}good> a owl:Ontology .\n"),
     );
-    let scan = ProjectOntologies::within(fixture.path())
+    let scan = ProjectOntologies::within(fixture.path(), formats())
         .scan()
         .await
         .unwrap();
@@ -81,7 +81,7 @@ async fn a_large_data_file_is_read_up_to_the_limit_and_named() {
     let data = format!("<{EX}a> <{EX}b> <{EX}c> .\n").repeat(100);
     let header = format!("<{EX}late> a <http://www.w3.org/2002/07/owl#Ontology> .\n");
     let file = fixture.write("data.ttl", &format!("{data}{header}"));
-    let project = ProjectOntologies::within(fixture.path());
+    let project = ProjectOntologies::within(fixture.path(), formats());
 
     let small = project.with_header_limit(HeaderLimit::bytes(1000));
     let scan = small.scan().await.unwrap();
@@ -93,7 +93,7 @@ async fn a_large_data_file_is_read_up_to_the_limit_and_named() {
         }
         other => panic!("expected HeaderBeyondLimit, got {other:?}"),
     }
-    let loader = LocalLoader::builder().project(small).build();
+    let loader = LocalLoader::reading(formats()).project(small).build();
     match loader.locate(&import("late")).await {
         Err(LoaderError::NotFoundAmongUnreadable { unreadable, .. }) => {
             assert_eq!(unreadable, [file]);
@@ -119,7 +119,7 @@ async fn a_header_within_the_limit_is_found_in_every_syntax() {
         "b.ofn",
         &format!("Ontology(<{EX}b>\nDeclaration(Class(<{EX}C>))\n# {filler}\n)"),
     );
-    let project = ProjectOntologies::within(fixture.path());
+    let project = ProjectOntologies::within(fixture.path(), formats());
     let scan = project
         .with_header_limit(HeaderLimit::bytes(10_000))
         .scan()

@@ -1,6 +1,6 @@
 //! Pin release accounting and thrash detection.
 
-#![cfg(feature = "owl-functional")]
+#![cfg(feature = "local-files")]
 
 mod common;
 

@@ -1,6 +1,10 @@
 //! A project as a place to look for ontologies.
 
+use std::fmt::Debug;
+
 use owl_structural_model::ImportIri;
+
+use owl_structural_model::OntologyFormat;
 
 use super::{ProjectOntologies, RegisteredOntology};
 use crate::{LoaderError, OntologyCandidate, OntologyLocator};
@@ -22,7 +26,7 @@ impl RegisteredOntology {
 ///
 /// An ontology that is not found while some files could not be read is
 /// [`LoaderError::NotFoundAmongUnreadable`].
-impl OntologyLocator for ProjectOntologies {
+impl<F: OntologyFormat + Debug> OntologyLocator for ProjectOntologies<F> {
     type Error = LoaderError;
 
     async fn candidates(

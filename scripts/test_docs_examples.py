@@ -24,7 +24,7 @@ def contains(haystack: list[str], needle: list[str]) -> bool:
 def main() -> int:
     failures = []
     excerpts = 0
-    for page in sorted((ROOT / "docs").glob("*.md")):
+    for page in [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]:
         for path, code in EXCERPT.findall(page.read_text()):
             source = lines_of((ROOT / path).read_text())
             # A block may show several separate pieces, divided by blank lines.

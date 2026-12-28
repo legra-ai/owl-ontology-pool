@@ -1,12 +1,12 @@
 //! Admission deduplicates by fingerprint before reading any further.
 
-#![cfg(feature = "owl-functional")]
+#![cfg(feature = "local-files")]
 
 mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{Fixture, import};
+use common::{Fixture, Formats, import};
 use owl_ontology_pool::{LoaderError, LocalLoader, MemoryBudget, SessionRegistry};
 use owl_structural_model::{
     DeclarationContext, DeclarationFacts, DocumentSource, DocumentSummary, ImportIri,
@@ -15,7 +15,7 @@ use owl_structural_model::{
 
 /// A local loader that counts summaries and opens.
 struct Counting {
-    inner: LocalLoader,
+    inner: LocalLoader<Formats>,
     summaries: AtomicUsize,
     opens: AtomicUsize,
 }
@@ -24,7 +24,8 @@ impl OntologyLoader for Counting {
     type Error = LoaderError;
     type Fingerprint = SourceFingerprint;
     type Declarations = DeclarationFacts;
-    type Items<D: DeclarationContext + 'static> = owl_ontology_pool::DocumentItems;
+    type Items<D: DeclarationContext + 'static> =
+        <LocalLoader<Formats> as OntologyLoader>::Items<D>;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
         self.inner.locate(import).await

@@ -1,7 +1,7 @@
 //! Concurrent first reads share one load; in-flight copies count against
 //! the budget.
 
-#![cfg(feature = "owl-functional")]
+#![cfg(feature = "local-files")]
 
 mod common;
 

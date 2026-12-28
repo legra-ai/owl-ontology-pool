@@ -4,15 +4,21 @@ use std::path::{Path, PathBuf};
 
 use futures_util::{StreamExt, stream::FuturesUnordered};
 
+use owl_structural_model::OntologyFormat;
+
 use super::{
     ProjectDiagnostic, ProjectScan, RegisteredOntology, catalogs::ProjectCatalog,
     folder::ScanFolder, read_catalogs::CatalogReader, walk::ProjectWalk,
 };
-use crate::{FileLocation, HeaderLimit, LoaderError, LocalLoader, loader::DocumentName};
+use crate::{
+    FileLocation, HeaderLimit, LoaderError,
+    loader::{LocalDocument, SyntaxSniffer},
+};
 
 /// One scan in progress.
 #[derive(Debug)]
-pub(super) struct Scanner {
+pub(super) struct Scanner<'f, F> {
+    formats: &'f F,
     limit: HeaderLimit,
     walk: ProjectWalk,
     // bounded: one entry per ontology document of the project.
@@ -23,13 +29,14 @@ pub(super) struct Scanner {
     diagnostics: Vec<ProjectDiagnostic>,
 }
 
-impl Scanner {
+impl<'f, F: OntologyFormat> Scanner<'f, F> {
     /// How many files are read at once.
     const FILES_AT_ONCE: usize = 8;
 
     /// Scan `folder`. Only a folder that cannot be opened at all is an
     /// error; everything below it that cannot be read is a diagnostic.
     pub(super) async fn scan(
+        formats: &'f F,
         folder: &ScanFolder,
         limit: HeaderLimit,
     ) -> Result<ProjectScan, LoaderError> {
@@ -38,6 +45,7 @@ impl Scanner {
             .await
             .map_err(|error| LoaderError::file_system(root.path(), error))?;
         let mut scanner = Self {
+            formats,
             limit,
             walk: ProjectWalk::default(),
             ontologies: Vec::new(),
@@ -52,9 +60,14 @@ impl Scanner {
                 Err(error) => scanner.diagnostics.push(ProjectDiagnostic::Folder(error)),
             }
         }
-        let catalogs = CatalogReader::new(&scanner.ontologies, &mut scanner.diagnostics, limit)
-            .read(&scanner.catalogs)
-            .await;
+        let catalogs = CatalogReader::new(
+            formats,
+            &scanner.ontologies,
+            &mut scanner.diagnostics,
+            limit,
+        )
+        .read(&scanner.catalogs)
+        .await;
         let (catalogs, elsewhere) = catalogs;
         Ok(ProjectScan::new(
             scanner.ontologies,
@@ -90,7 +103,7 @@ impl Scanner {
     /// scan is waiting for the file system.
     async fn read_all(&mut self, folder: PathBuf) {
         self.walk.start(folder);
-        let limit = self.limit;
+        let (formats, limit) = (self.formats, self.limit);
         // bounded: at most `FILES_AT_ONCE` open files.
         let mut reading = FuturesUnordered::new();
         loop {
@@ -101,8 +114,11 @@ impl Scanner {
                     self.catalogs.push(path);
                     continue;
                 }
+                if SyntaxSniffer::is_page(&path) {
+                    continue;
+                }
                 reading.push(async move {
-                    let read = Self::read(&path, limit).await;
+                    let read = Self::read(formats, &path, limit).await;
                     (path, read)
                 });
             }
@@ -119,13 +135,14 @@ impl Scanner {
 
     /// The ontology in `path`; none if it is no ontology document.
     pub(super) async fn read(
+        formats: &F,
         path: &Path,
         limit: HeaderLimit,
     ) -> Result<Option<RegisteredOntology>, LoaderError> {
-        let Some(source) = LocalLoader::source_of(path).await? else {
+        let Some(source) = SyntaxSniffer::source_of(path).await? else {
             return Ok(None);
         };
-        let name = DocumentName::read(&source, limit).await?;
+        let name = LocalDocument::new(formats, &source).name(limit).await?;
         Ok(name.map(|id| RegisteredOntology::new(path, id, source)))
     }
 }

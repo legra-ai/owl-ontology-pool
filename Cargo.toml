@@ -12,35 +12,24 @@ categories = ["science", "caching"]
 include = ["/src", "/tests", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE"]
 
 [features]
-# The default set is every file-based piece: `LocalLoader`, `XmlCatalog` and
-# all five syntaxes. A consumer that brings its own loader turns it off
-# (`default-features = false`) and gets the generic pool core alone.
-default = ["rdf-xml", "turtle", "json-ld", "owl-functional", "owl-xml"]
+# Ontologies read from local files, with the formats that the caller gives. A
+# consumer that brings its own loader turns it off (`default-features = false`)
+# and gets the generic pool core alone.
+default = ["local-files"]
 # Derive `DocumentDigest` from a byte document's fingerprint (BLAKE3).
 byte-digest = ["dep:blake3"]
 # `LocalLoader`, `LocalLoaderBuilder`, `ProjectOntologies`, `XmlCatalog`,
-# `FileLocation` and `LoaderError`: ontologies read from local files. Implied by every syntax.
+# `FileLocation` and `LoaderError`: ontologies read from local files.
 local-files = [
     "byte-digest",
     "dep:async-fs-io",
     "dep:ignore",
     "dep:quick-xml",
     "dep:thiserror",
+    "owl-structural-model/format",
     "tokio/fs",
     "tokio/io-util",
 ]
-# RDF/XML documents, reversed to axioms by owl-rdf-mapping.
-rdf-xml = ["dep:rdf-xml-codec", "rdf-mapping"]
-# Turtle and N-Triples documents, reversed to axioms by owl-rdf-mapping.
-turtle = ["dep:rdf-turtle-codec", "rdf-mapping"]
-# JSON-LD documents, reversed to axioms by owl-rdf-mapping.
-json-ld = ["dep:rdf-jsonld-codec", "rdf-mapping"]
-# OWL 2 Functional-Style Syntax documents.
-owl-functional = ["local-files", "dep:owl-functional-codec"]
-# OWL 2 XML Serialization documents.
-owl-xml = ["local-files", "dep:owl-xml-codec"]
-# Shared RDF graph support of the RDF syntaxes; not useful on its own.
-rdf-mapping = ["local-files", "dep:owl-rdf-mapping", "dep:rdf-structural-model"]
 
 [dependencies]
 async-fs-io = { version = "0.2.24", optional = true }
@@ -49,20 +38,24 @@ ciborium = "0.2.2"
 futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 ignore = { version = "0.4.35", optional = true }
-iri-rfc3987 = "0.3.22"
-owl-functional-codec = { version = "0.0.25", optional = true }
-owl-rdf-mapping = { version = "0.0.31", optional = true }
-owl-structural-model = "2.3.39"
-owl-xml-codec = { version = "0.0.31", optional = true }
+iri-rfc3987 = "0.3.32"
+owl-structural-model = "2.3.52"
 quick-xml = { version = "0.43", optional = true }
-rdf-jsonld-codec = { version = "0.0.49", optional = true }
-rdf-structural-model = { version = "0.7.33", optional = true }
-rdf-turtle-codec = { version = "0.0.58", optional = true }
-rdf-xml-codec = { version = "0.0.52", optional = true }
 thiserror = { version = "2", optional = true }
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
+# No codec is a dependency of the library. The tests are an application: they
+# choose the codecs, and show how each is made into a format.
 [dev-dependencies]
+owl-functional-codec = "0.0.25"
+owl-json-codec = "0.0.11"
+owl-manchester-codec = "0.0.28"
+owl-rdf-mapping = { version = "0.0.32", features = ["format"] }
+owl-xml-codec = "0.0.32"
+rdf-jsonld-codec = "0.0.51"
+rdf-structural-model = "0.7.46"
+rdf-turtle-codec = "0.0.59"
+rdf-xml-codec = "0.0.54"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }

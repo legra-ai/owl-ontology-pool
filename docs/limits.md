@@ -28,9 +28,9 @@ permalink: /limits/
 - **No writing.** Ontologies are read, never written back.
 - **Catalog entries** other than `uri` and `nextCatalog` (for example
   `rewriteURI`) are ignored.
-- **JSON-LD remote contexts** are refused; only the default graph of a
-  JSON-LD document is read.
-- **Manchester Syntax** is not loaded.
+- **What a syntax can express** is decided by the format that you give. The
+  [examples](formats.md) refuse JSON-LD contexts from elsewhere and read only the
+  default graph of a JSON-LD document.
 
 ## Limits of a project scan
 
@@ -64,8 +64,9 @@ it, and each is sized by something you should know about:
   pool holds. `ContentPool` over a storage-backed declaration lookup does
   not have this cost ([reuse.md](reuse.md)); `LocalLoader`, which reads
   files, has no storage to ask.
-- **One RDF document's triples while it is read.** `LocalLoader` holds the
-  quad index of the RDF document being decoded
+- **One RDF document's triples while it is read.** `RdfDocument` of
+  `owl-rdf-mapping`, which a format for RDF uses, holds the triples of the
+  document being decoded
   ([formats.md](formats.md#how-much-is-held-while-reading)). It is released
   when the read ends, but a single RDF document larger than memory cannot
   be read.

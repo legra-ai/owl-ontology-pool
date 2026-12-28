@@ -2,7 +2,10 @@
 
 use owl_ontology_pool::ProjectOntologies;
 
-use super::{common::Fixture, files, ontology, project_files, relative};
+use super::{
+    common::{Fixture, formats},
+    files, ontology, project_files, relative,
+};
 
 #[tokio::test]
 async fn the_nearest_git_folder_is_the_project() {
@@ -25,7 +28,7 @@ async fn without_git_only_the_own_folder_and_below_is_scanned() {
     ontology(&fixture, "outside.ofn", "outside");
     ontology(&fixture, "own/x.ofn", "x");
     ontology(&fixture, "own/below/y.ofn", "y");
-    let project = ProjectOntologies::of(&fixture.path().join("own/x.ofn"))
+    let project = ProjectOntologies::of(&fixture.path().join("own/x.ofn"), formats())
         .await
         .unwrap();
     if project.folder() != fixture.path().join("own") {
@@ -104,7 +107,7 @@ async fn a_named_folder_obeys_only_the_rules_inside_it() {
     fixture.write("target/.hidden/.gitignore", "draft.ofn\n");
     ontology(&fixture, "target/.hidden/x.ofn", "x");
     ontology(&fixture, "target/.hidden/draft.ofn", "x");
-    let named = ProjectOntologies::within(fixture.path().join("target/.hidden"));
+    let named = ProjectOntologies::within(fixture.path().join("target/.hidden"), formats());
     let scan = named.scan().await.unwrap();
     assert_eq!(files(&fixture, &scan), ["target/.hidden/x.ofn"]);
 }
@@ -114,7 +117,7 @@ async fn a_file_in_a_new_folder_has_a_project_already() {
     let fixture = Fixture::new();
     fixture.write(".git/HEAD", "");
     ontology(&fixture, "a.ofn", "a");
-    let project = ProjectOntologies::of(&fixture.path().join("not/yet/there.ofn"))
+    let project = ProjectOntologies::of(&fixture.path().join("not/yet/there.ofn"), formats())
         .await
         .unwrap();
     let scan = project.scan().await.unwrap();

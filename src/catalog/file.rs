@@ -7,7 +7,7 @@ use std::{
 };
 
 use iri_rfc3987::IriRef;
-use owl_structural_model::DocumentLocation;
+use owl_structural_model::{DocumentBytes, DocumentLocation};
 use quick_xml::{Reader, XmlVersion, events::Event};
 use tokio::io::AsyncReadExt;
 
@@ -63,9 +63,13 @@ impl CatalogFile {
     async fn read(path: &Path) -> Result<Self, LoaderError> {
         let mut file = DocumentFile::open(path, Some(Self::MAX_BYTES)).await?;
         let limit = file.watch();
+        let mut reader = file
+            .open()
+            .await
+            .map_err(|error| LoaderError::io(path, std::io::Error::other(error)))?;
         // bounded: at most `MAX_BYTES`.
         let mut text = String::new();
-        match file.read_to_string(&mut text).await {
+        match reader.read_to_string(&mut text).await {
             Ok(_) => Self::parse(path, &text),
             Err(_) if limit.has_stopped() => Err(LoaderError::CatalogTooLarge {
                 path: path.to_path_buf(),
