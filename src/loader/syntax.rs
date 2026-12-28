@@ -3,12 +3,19 @@
 use std::path::Path;
 
 use owl_structural_model::DocumentSyntax;
+use quick_xml::{
+    NsReader,
+    events::{BytesStart, Event},
+    name::{Namespace, ResolveResult},
+};
 use tokio::io::AsyncReadExt;
 
 use super::{LoaderError, regular_file::RegularFile};
 
 /// How many leading bytes are inspected for XML and Functional documents.
 const SNIFF_BYTES: u64 = 8192;
+const OWL: &str = "http://www.w3.org/2002/07/owl#";
+const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 
 /// A file's syntax, as far as its name and first bytes tell.
 pub(super) struct SyntaxSniffer;
@@ -49,6 +56,9 @@ impl SyntaxSniffer {
         if trimmed.starts_with("Prefix(") || trimmed.starts_with("Ontology(") {
             return Some(DocumentSyntax::Functional);
         }
+        if let Some(syntax) = Self::ontology_element(trimmed) {
+            return Some(syntax);
+        }
         if head.contains("rdf:RDF") || head.contains("22-rdf-syntax-ns#\"") && head.contains(":RDF")
         {
             return Some(DocumentSyntax::RdfXml);
@@ -57,6 +67,42 @@ impl SyntaxSniffer {
             return Some(DocumentSyntax::OwlXml);
         }
         None
+    }
+
+    /// The syntax of XML whose first element is `Ontology` in the namespace
+    /// of OWL. Both XML formats can start with it: RDF/XML needs no `rdf:RDF`
+    /// around a single node. Only there the element has an attribute in the
+    /// namespace of RDF, such as `rdf:about`.
+    fn ontology_element(head: &str) -> Option<DocumentSyntax> {
+        let mut reader = NsReader::from_str(head);
+        loop {
+            match reader.read_event().ok()? {
+                Event::Start(element) | Event::Empty(element) => {
+                    let (namespace, name) = reader.resolver().resolve_element(element.name());
+                    let is_ontology = name.as_ref() == "Ontology" && Self::is_in(&namespace, OWL);
+                    return is_ontology.then(|| {
+                        if Self::has_rdf_attribute(&reader, &element) {
+                            DocumentSyntax::RdfXml
+                        } else {
+                            DocumentSyntax::OwlXml
+                        }
+                    });
+                }
+                Event::Eof => return None,
+                _ => {}
+            }
+        }
+    }
+
+    fn has_rdf_attribute(reader: &NsReader<&[u8]>, element: &BytesStart<'_>) -> bool {
+        element.attributes().flatten().any(|attribute| {
+            let (namespace, _) = reader.resolver().resolve_attribute(attribute.key);
+            Self::is_in(&namespace, RDF)
+        })
+    }
+
+    fn is_in(found: &ResolveResult<'_>, namespace: &str) -> bool {
+        matches!(found, ResolveResult::Bound(Namespace(name)) if *name == namespace)
     }
 }
 
@@ -83,5 +129,33 @@ mod tests {
             Some(DocumentSyntax::Functional)
         );
         assert_eq!(SyntaxSniffer::classify("<catalog/>"), None);
+    }
+
+    /// Both XML formats can start with `Ontology` in the namespace of OWL.
+    #[test]
+    fn an_ontology_element_with_an_rdf_attribute_is_rdf_xml() {
+        let owl = "http://www.w3.org/2002/07/owl#";
+        let rdf = "xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"";
+        for (start, syntax) in [
+            (
+                format!("<owl:Ontology {rdf} xmlns:owl=\"{owl}\" rdf:about=\"urn:o\"/>"),
+                DocumentSyntax::RdfXml,
+            ),
+            (
+                format!("<!-- <a> -->\n<Ontology\n rdf:about='urn:o' xmlns='{owl}' {rdf}>"),
+                DocumentSyntax::RdfXml,
+            ),
+            // The OWL API declares the prefix of RDF in OWL/XML too.
+            (
+                format!("<Ontology xmlns=\"{owl}\" {rdf} ontologyIRI=\"urn:o\">"),
+                DocumentSyntax::OwlXml,
+            ),
+            (
+                format!("<o:Ontology xmlns:o=\"{owl}\" ontologyIRI=\"urn:o\">"),
+                DocumentSyntax::OwlXml,
+            ),
+        ] {
+            assert_eq!(SyntaxSniffer::classify(&start), Some(syntax), "{start}");
+        }
     }
 }

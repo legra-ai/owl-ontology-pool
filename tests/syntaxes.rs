@@ -188,3 +188,20 @@ async fn json_ld_matches_functional() {
         root_axioms(&reference, "x").await
     );
 }
+
+/// RDF/XML needs no `rdf:RDF` around a single node.
+#[cfg(all(feature = "owl-functional", feature = "rdf-xml"))]
+#[tokio::test]
+async fn rdf_xml_that_starts_with_the_ontology() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "x.owl",
+        &format!(
+            "<owl:Ontology rdf:about=\"{EX}x\" xmlns:owl=\"http://www.w3.org/2002/07/owl#\" \
+             xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n\
+             <owl:versionIRI rdf:resource=\"{EX}x/1\"/>\n\
+             <owl:imports rdf:resource=\"{EX}b\"/>\n</owl:Ontology>\n"
+        ),
+    );
+    assert!(root_axioms(&fixture, "x").await.is_empty());
+}

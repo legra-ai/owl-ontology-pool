@@ -18,10 +18,22 @@ pool, for a loader of your own ([Reusing the pool](reuse.md)).
 | --- | --- | --- | --- |
 | OWL Functional-Style Syntax | `.ofn`, `.fss` (or `.owl` starting with `Prefix(`/`Ontology(`) | `owl-functional` | `owl-functional-codec` |
 | OWL/XML | `.owx` (or `.owl`/`.xml` with an `<Ontology>` root) | `owl-xml` | `owl-xml-codec` |
-| RDF/XML | `.rdf`, `.rdfs` (or `.owl`/`.xml` with `rdf:RDF`) | `rdf-xml` | `rdf-xml-codec`, then `owl-rdf-mapping` |
+| RDF/XML | `.rdf`, `.rdfs` (or `.owl`/`.xml` with `rdf:RDF`, or with an `owl:Ontology` root that has an attribute such as `rdf:about`) | `rdf-xml` | `rdf-xml-codec`, then `owl-rdf-mapping` |
 | Turtle, N-Triples | `.ttl`, `.nt` | `turtle` | `rdf-turtle-codec`, then `owl-rdf-mapping` |
 | Manchester Syntax | `.omn` | none | not supported: `UnsupportedSyntax` |
 | JSON-LD | `.jsonld` | `json-ld` | `rdf-jsonld-codec`, then `owl-rdf-mapping` |
+
+## Encodings
+
+RDF/XML and OWL/XML files are read in the encoding that their byte order mark
+or their XML declaration tells, such as ISO-8859-1, windows-1252 or UTF-16, and
+else in UTF-8. The other formats are always in UTF-8. A byte that is wrong in
+the encoding ends the document with `LoaderError::Decode`, which tells its
+place.
+
+A `.rdf`, `.rdfs`, `.owl` or `.xml` file in UTF-16 is not recognized yet: its
+first bytes tell the format, and they are read as UTF-8. Give an OWL/XML file
+in UTF-16 the extension `.owx`.
 
 ## How much is held while reading
 
