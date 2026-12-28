@@ -55,9 +55,9 @@ owl-rdf-mapping = { version = "0.0.31", optional = true }
 owl-structural-model = "2.3.39"
 owl-xml-codec = { version = "0.0.31", optional = true }
 quick-xml = { version = "0.43", optional = true }
-rdf-jsonld-codec = { version = "0.0.48", optional = true }
+rdf-jsonld-codec = { version = "0.0.49", optional = true }
 rdf-structural-model = { version = "0.7.33", optional = true }
-rdf-turtle-codec = { version = "0.0.57", optional = true }
+rdf-turtle-codec = { version = "0.0.58", optional = true }
 rdf-xml-codec = { version = "0.0.52", optional = true }
 thiserror = { version = "2", optional = true }
 tokio = { version = "1", default-features = false, features = ["sync"] }
