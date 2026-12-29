@@ -94,6 +94,52 @@ async fn rdf_xml_matches_functional() {
     );
 }
 
+#[tokio::test]
+async fn manchester_matches_functional() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "x.omn",
+        &format!(
+            "Prefix: : <{EX}x#>\nOntology: <{EX}x> <{EX}x/1>\nImport: <{EX}b>\n\
+             Class: A\nClass: B\n    SubClassOf: A\n"
+        ),
+    );
+    let reference = Fixture::new();
+    reference.write("x.ofn", &functional());
+    assert_eq!(
+        root_axioms(&fixture, "x").await,
+        root_axioms(&reference, "x").await
+    );
+}
+
+/// Both forms: one JSON value, and one line for each axiom.
+#[tokio::test]
+async fn owl_json_matches_functional() {
+    let header = format!(
+        "\"owlJson\":\"1\",\"prefixes\":{{\"\":\"{EX}x#\"}},\"ontology\":\"<{EX}x>\",\
+         \"version\":\"<{EX}x/1>\",\"imports\":[\"<{EX}b>\"]"
+    );
+    let axioms = [
+        r#"{"Class":":A"}"#,
+        r#"{"Class":":B"}"#,
+        r#"{"SubClassOf":[":B",":A"]}"#,
+    ];
+    let reference = Fixture::new();
+    reference.write("x.ofn", &functional());
+    let expected = root_axioms(&reference, "x").await;
+    for (file, text) in [
+        (
+            "x.owj",
+            format!("{{{header},\"axioms\":[{}]}}\n", axioms.join(",")),
+        ),
+        ("x.owjl", format!("{{{header}}}\n{}\n", axioms.join("\n"))),
+    ] {
+        let fixture = Fixture::new();
+        fixture.write(file, &text);
+        assert_eq!(root_axioms(&fixture, "x").await, expected, "{file}");
+    }
+}
+
 /// OWL 2 Mapping to RDF Graphs §3.1.2 allows a document exactly one
 /// ontology header. A document with two is refused when it is admitted,
 /// whichever header its syntax happens to state first, and neither name

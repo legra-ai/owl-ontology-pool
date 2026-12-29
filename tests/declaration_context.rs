@@ -232,6 +232,70 @@ async fn registries_with_different_import_versions_keep_distinct_decodings() {
     );
 }
 
+/// Manchester syntax does not say what kind of property `p some T` has. If only
+/// an import declares it, the import decides, so two registries with different
+/// versions of the import read two different axioms from one document.
+#[tokio::test]
+async fn manchester_is_typed_by_the_import_and_decoded_once_for_each_version() {
+    use owl_ontology_pool::{MemoryBudget, VersionPin};
+    use owl_structural_model::ClassExpression;
+
+    let fixture = Fixture::new();
+    fixture.write(
+        "a.omn",
+        &format!(
+            "Prefix: : <{EX}b#>\nOntology: <{EX}a>\nImport: <{EX}b>\n\
+             Class: A\n    SubClassOf: p some T\n"
+        ),
+    );
+    for (version, declared) in [
+        ("1", "ObjectProperty(:p)) Declaration(Class(:T)"),
+        ("2", "DataProperty(:p)) Declaration(Datatype(:T)"),
+    ] {
+        fixture.write(
+            &format!("b{version}.ofn"),
+            &format!(
+                "Prefix(:=<{EX}b#>)\nOntology(<{EX}b> <{EX}b/{version}>\n\
+                 Declaration({declared}))\n"
+            ),
+        );
+    }
+    let pool = common::pool(MemoryBudget::mebibytes(16));
+    let pinned = |version: &str| {
+        SessionRegistry::builder(pool.clone(), fixture.loader())
+            .pin_version(VersionPin::new(iri("b"), iri(version)))
+            .build()
+    };
+    let (one, two) = (pinned("b/1"), pinned("b/2"));
+    let a_one = member(&one.resolve(&import("a")).await.unwrap(), "a");
+    let a_two = member(&two.resolve(&import("a")).await.unwrap(), "a");
+    let above = |axioms: Vec<Axiom>| {
+        let of = axioms.into_iter().find_map(|axiom| match axiom {
+            Axiom::SubClassOf { super_class, .. } => Some(super_class),
+            _ => None,
+        });
+        of.expect("one SubClassOf")
+    };
+    for _ in 0..2 {
+        let first = above(drain(one.items(&a_one).await.unwrap()).await);
+        let second = above(drain(two.items(&a_two).await.unwrap()).await);
+        assert!(
+            matches!(first, ClassExpression::ObjectSomeValuesFrom { .. }),
+            "{first:?}"
+        );
+        assert!(
+            matches!(second, ClassExpression::DataSomeValuesFrom { .. }),
+            "{second:?}"
+        );
+    }
+    let report = pool
+        .contents()
+        .into_iter()
+        .find(|content| content.content() == a_one.content())
+        .unwrap();
+    assert_eq!((report.loads(), report.reloads()), (2, 0));
+}
+
 /// Declares `b#p` an object property, after yielding to the runtime once.
 struct WaitingContext;
 

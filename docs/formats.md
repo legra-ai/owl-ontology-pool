@@ -29,7 +29,7 @@ let loader = LocalLoader::reading((FunctionalFormat, OwlXmlFormat)).directory("o
 | RDF/XML | `.rdf`, `.rdfs` (or `.owl`/`.xml` with `rdf:RDF`, or with an `owl:Ontology` root that has an attribute such as `rdf:about`) |
 | Turtle, N-Triples | `.ttl`, `.nt` |
 | JSON-LD | `.jsonld` |
-| OWL/JSON | `.owj` |
+| OWL/JSON | `.owj`, and `.owjl` for its line form |
 | Manchester Syntax | `.omn` |
 | Notation3 | `.n3` |
 | OBO | `.obo` |
@@ -149,6 +149,8 @@ such as Notation3 or RDFa, is one more `TripleSource` there.
 In the Manchester syntax and in OBO a property can be declared after its use, so
 a program has to look for the declarations first. Such a format answers
 `Passes::Two` from `OntologyFormat::passes` and calls `FormatInput::read` twice.
+[`manchester.rs`](https://github.com/legra-ai/owl-ontology-pool/blob/main/tests/common/formats/manchester.rs)
+is a complete example.
 The loader opens the file again for that. If the file was changed in between, the
 result is an error of the kind `FormatErrorKind::Changed`, not a mix of the two.
 
@@ -163,6 +165,22 @@ result is an error of the kind `FormatErrorKind::Changed`, not a mix of the two.
   index is dropped when the document has been read. Two documents are never held
   together by the loader.
 
+## Memory for one axiom
+
+An RDF format makes an axiom of many triples, so it needs memory for the axiom
+that it is making: up to 64 MiB by default. This is not part of the pool's
+budget. One document makes one axiom at a time. So a program that reads several
+ontologies at once sets memory aside for this and gives each open document its
+share:
+
+```rust,ignore
+let formats = RdfFormat::<TurtleSource>::default().sharing(memory, open_documents);
+```
+
+`RdfFormat` in `rdf.rs` calls `Limits::within` of `owl-rdf-mapping` with the
+share. An axiom that needs more is an error of the kind `FormatErrorKind::Limit`,
+never left out.
+
 ## When the RDF mapping refuses a statement
 
 `owl-rdf-mapping` refuses structures it does not support and axioms whose
@@ -176,6 +194,12 @@ an error of the kind `FormatErrorKind::Refused`. With
 `RefusalTally` and skipped. With `MappingRefusals::Observe(observer)` each
 refused statement is handed to your `RefusalObserver` before it is skipped. You
 give this to your format, which passes it to `RdfDocument::open`.
+
+**A missing import changes the meaning of statements.** Without the imports of
+FIBO's `FBC/FunctionalEntities/MarketsIndividuals.rdf`, nothing says what kind
+of property is used in 29,754 of its assertions. The OWL API then reads them as
+annotations, and says nothing about it. This library refuses and reports them.
+With all imports it refuses none.
 
 Some errors are never skipped, whatever you choose:
 

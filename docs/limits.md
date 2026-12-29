@@ -70,6 +70,9 @@ it, and each is sized by something you should know about:
   ([formats.md](formats.md#how-much-is-held-while-reading)). It is released
   when the read ends, but a single RDF document larger than memory cannot
   be read.
+- **One axiom of each open RDF document while it is made.** The format decides
+  how much that may be: 64 MiB unless you give each open document its share
+  ([formats.md](formats.md#memory-for-one-axiom)).
 - **What a project scan found.** The path and the IRIs of each ontology
   document, one entry per file a catalog of the project names, and one entry per file that could not be read. No statement of
   an ontology is kept.

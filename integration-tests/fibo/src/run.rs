@@ -2,6 +2,7 @@
 
 use std::{
     env, fmt,
+    num::NonZeroU64,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -93,12 +94,16 @@ impl FiboRun {
             .map_err(|error| error.to_string())?;
         let refusals = RefusalTally::default();
         let skip = MappingRefusals::Skip(refusals.clone());
+        // This run reads one ontology after the other.
+        let one = NonZeroU64::MIN;
         let formats: Formats = (
             Default::default(),
             Default::default(),
-            RdfFormat::with_refusals(skip.clone()),
-            RdfFormat::with_refusals(skip.clone()),
-            RdfFormat::with_refusals(skip),
+            Default::default(),
+            Default::default(),
+            RdfFormat::with_refusals(skip.clone()).sharing(config.budget, one),
+            RdfFormat::with_refusals(skip.clone()).sharing(config.budget, one),
+            RdfFormat::with_refusals(skip).sharing(config.budget, one),
         );
         let inner = LocalLoader::reading(formats).catalog(catalog).build();
         let stubs = config.cache.join("fibo-stubs");
