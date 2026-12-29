@@ -58,20 +58,14 @@ async fn two_registries_share_one_copy_per_content() {
 }
 
 /// A budget that holds the largest decoded ontology of `root`'s closure in
-/// `fixture`, measured with a generous pool.
+/// `fixture` beside the declarations of all, measured with a generous pool.
 async fn largest_ontology_budget(fixture: &Fixture, root: &str) -> MemoryBudget {
     let pool = common::pool(MemoryBudget::mebibytes(16));
     let registry = fixture.registry(&pool);
     for handle in handles(&registry.resolve(&import(root)).await.unwrap()) {
         drain(registry.items(&handle).await.unwrap()).await;
     }
-    let largest = pool
-        .contents()
-        .iter()
-        .map(|c| c.size().get())
-        .max()
-        .unwrap();
-    MemoryBudget::bytes(largest)
+    common::one_body_budget(&pool)
 }
 
 #[tokio::test]

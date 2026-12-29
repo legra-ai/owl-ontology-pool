@@ -148,6 +148,7 @@ impl<C: ContentKey, D> ContentPool<C, D> {
                 budget,
                 size,
                 resident: state.resident(),
+                declarations: state.declarations(),
             };
             drop(state);
             let response = self.shared().fault_response();

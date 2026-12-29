@@ -29,6 +29,7 @@ pub struct PoolStats {
     budget: MemoryBudget,
     resident: ApproxBytes,
     peak: ApproxBytes,
+    declarations: ApproxBytes,
     counters: Counters,
     released_pins: u64,
     dropped_pins: u64,
@@ -45,10 +46,16 @@ impl PoolStats {
             budget,
             resident,
             peak,
+            declarations: ApproxBytes::ZERO,
             counters,
             released_pins: 0,
             dropped_pins: 0,
         }
+    }
+
+    pub(super) fn with_declarations(mut self, declarations: ApproxBytes) -> Self {
+        self.declarations = declarations;
+        self
     }
 
     pub(super) fn with_pin_releases(mut self, released: u64, dropped: u64) -> Self {
@@ -63,7 +70,8 @@ impl PoolStats {
         self.budget
     }
 
-    /// Memory of ontology annotations and axioms resident now.
+    /// Memory of ontology annotations and axioms resident now. The
+    /// [`declarations`](Self::declarations) are not in it.
     #[must_use]
     pub fn resident(&self) -> ApproxBytes {
         self.resident
@@ -73,6 +81,23 @@ impl PoolStats {
     #[must_use]
     pub fn peak(&self) -> ApproxBytes {
         self.peak
+    }
+
+    /// Memory of the declarations that the stubs of all admitted ontologies
+    /// keep now. It is part of the budget, so the annotations and axioms have
+    /// only the rest. It is never evicted: to read the declarations of a
+    /// document again, the whole document must be read again.
+    #[must_use]
+    pub fn declarations(&self) -> ApproxBytes {
+        self.declarations
+    }
+
+    /// Whether the [`declarations`](Self::declarations) alone are above the
+    /// budget. The pool goes on, but it uses more memory than the budget says
+    /// and keeps no ontology: every read decodes its document again.
+    #[must_use]
+    pub fn declarations_exceed_budget(&self) -> bool {
+        self.declarations > self.budget.limit()
     }
 
     /// Completed first loads: reads that decoded a body from its source
@@ -137,9 +162,10 @@ impl fmt::Display for PoolStats {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "budget {}, resident {}, peak {}, loads {}, reloads {}, refused loads {}, \
+            "budget {}, declarations {}, resident {}, peak {}, loads {}, reloads {}, refused loads {}, \
              abandoned loads {}, deduplicated {}, evictions {}, pins released {} / dropped {}",
             self.budget.limit(),
+            self.declarations,
             self.resident,
             self.peak,
             self.counters.loads,

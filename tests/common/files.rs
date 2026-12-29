@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use owl_ontology_pool::{InProcessPool, LocalLoader, MemoryBudget, PoolSettings, SessionRegistry};
+use owl_ontology_pool::{
+    ContentReport, InProcessPool, LocalLoader, MemoryBudget, PoolSettings, SessionRegistry,
+};
 use tempfile::TempDir;
 
 use super::{EX, Formats, formats};
@@ -11,6 +13,14 @@ use super::{EX, Formats, formats};
 /// `Drop`, so no test passes with either.
 pub fn pool(budget: MemoryBudget) -> InProcessPool {
     InProcessPool::from_config(&PoolSettings::for_tests(budget))
+}
+
+/// A budget for the largest body that `pool` has read, beside the declarations
+/// of every ontology it has admitted.
+pub fn one_body_budget(pool: &InProcessPool) -> MemoryBudget {
+    let largest = pool.contents().iter().map(ContentReport::size).max();
+    let bodies = largest.expect("a body was read");
+    MemoryBudget::bytes((bodies + pool.stats().declarations()).get())
 }
 
 /// A temporary directory of ontology documents.

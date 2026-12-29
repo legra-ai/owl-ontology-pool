@@ -102,9 +102,10 @@ impl<S, C: ContentKey, D> Filling<S, C, D> {
         self.counted = true;
         let took = self.started.elapsed();
         let size = self.sizer.bytes();
-        let limit = self.shared.budget().limit();
         let completed = self.flight.take().and_then(|flight| flight.complete());
         let mut state = self.shared.lock();
+        // The declarations never shrink, so what is too large now stays so.
+        let limit = state.room(self.shared.budget()).limit();
         state.complete(&self.key, &self.id, self.kind);
         match completed {
             Some(items) => state.install_reserved(&self.key, &self.id, items, self.reserved),

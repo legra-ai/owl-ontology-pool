@@ -4,8 +4,8 @@ use std::{pin::Pin, sync::Arc};
 
 use iri_rfc3987::Iri;
 use owl_structural_model::{
-    DeclarationContext, DeclarationLookupError, DocumentSource, EntityKinds, OntologyLoader,
-    PropertyUse,
+    ApproxBytes, DeclarationContext, DeclarationLookupError, DocumentSource, EntityKinds,
+    OntologyLoader, PropertyUse,
 };
 
 mod sealed {
@@ -38,6 +38,10 @@ pub trait StubDeclarations: sealed::Sealed + Send + Sync + Sized + 'static {
     /// against the stub first, as it does before a reload.
     const THROUGH_LOADER: bool;
 
+    /// The memory of what a stub keeps, which counts towards the budget.
+    #[doc(hidden)]
+    fn kept_bytes(&self) -> ApproxBytes;
+
     /// The lookup of the document at `source`, whose stub keeps `stub`.
     #[doc(hidden)]
     fn lookup<L: OntologyLoader>(
@@ -53,6 +57,10 @@ impl<D: DeclarationContext + 'static> StubDeclarations for D {
     type Lookup = Arc<D>;
 
     const THROUGH_LOADER: bool = false;
+
+    fn kept_bytes(&self) -> ApproxBytes {
+        self.approx_bytes()
+    }
 
     fn lookup<L: OntologyLoader>(
         stub: &Arc<Self>,
@@ -85,6 +93,10 @@ impl StubDeclarations for LoaderDeclarations {
     type Lookup = LoaderLookup;
 
     const THROUGH_LOADER: bool = true;
+
+    fn kept_bytes(&self) -> ApproxBytes {
+        ApproxBytes::ZERO
+    }
 
     async fn lookup<L: OntologyLoader>(
         _: &Arc<Self>,

@@ -8,7 +8,7 @@ mod formats;
 
 #[cfg(feature = "local-files")]
 #[allow(unused_imports, reason = "each test file uses a subset")]
-pub use files::{Fixture, OntologyText, pool};
+pub use files::{Fixture, OntologyText, one_body_budget, pool};
 #[cfg(feature = "local-files")]
 #[allow(unused_imports, reason = "each test file uses a subset")]
 pub use formats::{Formats, FunctionalFormat, OwlXmlFormat, RdfFormat, TurtleFormat, formats};

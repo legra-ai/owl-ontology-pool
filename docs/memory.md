@@ -44,8 +44,9 @@ syntax and its imports (186 ontologies):
 
 ## The budget
 
-`MemoryBudget` is the amount of memory for ontology annotations and axioms
-the pool aims to keep. Sizes are measured approximately per ontology (the
+`MemoryBudget` is the amount of memory for what the pool aims to keep: the
+declarations of every admitted ontology ([below](#what-a-stub-keeps)), and in the
+rest of it ontology annotations and axioms. Sizes are measured approximately per ontology (the
 in-memory size of its annotations and axioms plus the size of their
 encoding, nested annotations included), which is good enough to compare ontologies
 with each other and with the budget.
@@ -54,7 +55,7 @@ The pool never evicts an ontology that is **pinned** or being **read**.
 Instead of going over the budget, a new copy that does not fit is streamed
 to its reader without being kept.
 
-An ontology larger than the whole budget is never held whole: every read
+An ontology larger than what the declarations leave of the budget is never held whole: every read
 streams its annotations and axioms from the file to the reader, one at a
 time as the reader pulls, and only its stub stays. Such reads count as reloads for thrash
 detection, judged against the time a full read took.
@@ -115,12 +116,27 @@ in an evicted import never reloads that import.
 For `InProcessPool` the declarations are `DeclarationFacts`: a table in
 memory with one entry per declared entity, and one per property that the
 document uses without declaring it if the format reads
-[such properties](formats.md#when-the-rdf-mapping-refuses-a-statement). That memory is **not part of the
-budget** and is never evicted. It grows with the number of declarations, not
-with the axioms, and for the ontologies this pool is meant for (files you
-can open on one machine) it is small. It is still memory sized by the
-ontology, so it is listed under [limits](limits.md). A pool for ontologies
-kept in a database does not have to hold it: see
+[such properties](formats.md#when-the-rdf-mapping-refuses-a-statement). That memory **is
+part of the budget**: admitting an ontology evicts others when its table needs the
+room. `PoolStats::declarations()` tells it, beside `resident()` for the annotations
+and axioms.
+
+It grows with the number of declarations, not with the axioms, and is small beside
+them: 1.9 MiB for FIBO's 51 MiB, and about 15 MiB for ChEBI, a terminology with a
+file of 262 MB.
+
+**The tables themselves are never evicted.** A document can only be read with the
+tables of all its imports in memory at once, and the root of a closure imports
+everything, so the pool needs all of them at that moment anyway. And to get a table
+back, the whole document has to be read again.
+
+So a budget can be too small for the declarations alone. The pool then goes on: every
+read still works, but no ontology is kept, each read decodes its document again, and
+the memory in use is above the budget by what the tables have too much.
+`PoolStats::declarations_exceed_budget()` says so. Ask it after you have admitted
+your ontologies, and tell your user to raise the budget.
+
+A pool for ontologies kept in a database does not have to hold these tables: see
 [Reusing the pool for your own storage](reuse.md).
 
 ## Pins
@@ -162,8 +178,9 @@ it: do not retry. The error names the ontology and carries a `ThrashReport`:
 | `load_time()` | How long one load of this ontology takes |
 | `budget()` | The pool's memory budget |
 | `size()` | The measured size of this ontology, once one read reached its end |
-| `resident()` | The memory of everything resident when the thrash was detected |
-| `cause()` | `OntologyExceedsBudget`: the ontology alone is larger than the budget, so no reading order helps. `EvictedBetweenReads`: it fits, but other reads pushed it out each time |
+| `resident()` | The memory of the annotations and axioms resident when the thrash was detected |
+| `declarations()` | The memory of the declarations of all ontologies, which an ontology cannot have |
+| `cause()` | `OntologyExceedsBudget`: the ontology alone is larger than the budget, or than what the declarations leave of it, so no reading order helps. `EvictedBetweenReads`: it fits, but other reads pushed it out each time |
 
 The message says the same in words, for example: *"thrashing on
 https://example.org/upper: 6 reloads in 1s (load time 40ms); budget 4.0 MiB,
@@ -204,7 +221,7 @@ The repository's `integration-tests/fibo` harness loads FIBO `master_2026Q3`
 (183 ontologies, about 51 MiB by the pool's measure) through a registry
 with a 4 MiB budget and reads it in dependency order. On an Apple Silicon
 laptop it resolved in about 0.25 s and read all 315 ontology annotations and
-70,315 axioms in about 0.51 s with 156 evictions, no reloads and no
-thrashing; the pool peaked at the 4 MiB
-budget and the process at 39 MiB resident: one FIBO ontology alone is
+70,315 axioms in about 0.54 s with 166 evictions, no reloads and no
+thrashing; the declarations took 1.9 MiB of the budget and the annotations and
+axioms at most the other 2.1 MiB, and the process peaked at 39 MiB resident: one FIBO ontology alone is
 larger than the budget and was streamed without being kept.
