@@ -511,9 +511,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "owl-functional-codec"
-version = "0.0.29"
+version = "0.0.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed10dcda42a5252000324124d4bfe5ac19442f90122ecfb0b08329374cd6db56"
+checksum = "3e86c7042dcbd30159d67cc161e73b4686256ec9b8adafcf2fe3ecbcee839cc5"
 dependencies = [
  "iri-namespace",
  "iri-rfc3987",
@@ -527,9 +527,9 @@ dependencies = [
 
 [[package]]
 name = "owl-json-codec"
-version = "0.0.17"
+version = "0.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d211f11e738488000812fe6ccd8a585d4328c2d61e5312709d9812a04dddf8e1"
+checksum = "d9259dcd9e4e635caf04e72e52bc7656f355aa71a186186952a046389882cde2"
 dependencies = [
  "futures-util",
  "iri-namespace",
@@ -547,9 +547,9 @@ dependencies = [
 
 [[package]]
 name = "owl-manchester-codec"
-version = "0.0.34"
+version = "0.0.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87d8d6a8970501dcba57f2bc066dfd8600f0928030effd23e56beb60f170db91"
+checksum = "e73a158b204948ac595bf955c605231bf53b7ec663c34b3139962dcbe7755acd"
 dependencies = [
  "iri-namespace",
  "iri-rfc3987",
@@ -590,9 +590,9 @@ dependencies = [
 
 [[package]]
 name = "owl-rdf-mapping"
-version = "0.0.41"
+version = "0.0.42"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff21c51ac89dd026676b5cfca6b847f980fb85ceac0aeae52f798f8ccd941710"
+checksum = "98d5b029610629c5cd66858f5ef4753108b7ae78f507441ba0822809701714d1"
 dependencies = [
  "async-fs-io",
  "blake3",
@@ -700,9 +700,9 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rdf-jsonld-codec"
-version = "0.0.56"
+version = "0.0.57"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c351ab5c250c7357a77885a5ae0f98965ebf48fa12eef87d92e7642bcd9a1293"
+checksum = "e7ba30e09a94bdd13e69c982f0eb8ae1636c394c38bfd19f12e358ef03168d12"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -720,9 +720,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-line-codec"
-version = "0.0.41"
+version = "0.0.42"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "988e53aa38f7ab97e668a6e16c355941058432c26a53abbfb4d16f4cc07966a6"
+checksum = "ff6ca4208e8818f4663670eabd026b74e8ade5d98fe1330a2fca742f634b0160"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
