@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use owl_structural_model::{
     DeclarationContext, DeclarationFacts, DocumentSource, DocumentSummary, ImportIri,
-    OntologyFormat, OntologyLoader, OpenedDocument, SourceFingerprint,
+    OntologyFormat, OntologyLoader, OpenedDocument, PassedOver, SourceFingerprint,
 };
 
 use super::{
@@ -157,6 +157,25 @@ impl<F, L> LocalLoaderBuilder<F, L> {
             locator: self.locator,
             substitutions: self.substitutions,
         }
+    }
+}
+
+impl<F: OntologyFormat, L> LocalLoader<F, L> {
+    /// What the format left out of an opened document and only knew after the
+    /// last of its `items`. Add it with [`PassedOver::and`] to what the
+    /// document [said when it was opened](OpenedDocument::passed_over).
+    ///
+    /// Only a program that calls [`open`](OntologyLoader::open) itself needs
+    /// it. A summary has both parts, and so has the diagnostic of a resolution.
+    /// `D` is the type of the declarations that the document was opened with,
+    /// which the compiler can't tell from `items`:
+    /// `loader.passed_over::<NoDeclarations>(&items)`.
+    pub fn passed_over<D: DeclarationContext + 'static>(
+        &self,
+        items: &DocumentItems<F::Items<DocumentFile, D>>,
+    ) -> PassedOver {
+        self.formats
+            .passed_over::<DocumentFile, D>(items.of_format())
     }
 }
 

@@ -13,11 +13,13 @@ use owl_structural_model::{
     RegistryDiagnostic,
 };
 
-/// Reads Functional-Style Syntax and says that it left three statements out.
+/// Reads Functional-Style Syntax and says that it left three statements out,
+/// and after the last item also two scripts.
 #[derive(Clone, Copy)]
 struct Partly;
 
-const LEFT: PassedOver = PassedOver::NOTHING.with_named_graph_statements(3);
+const FIRST: PassedOver = PassedOver::NOTHING.with_named_graph_statements(3);
+const LATER: PassedOver = PassedOver::NOTHING.with_json_ld_scripts(2);
 
 impl OntologyFormat for Partly {
     type Items<S, D>
@@ -40,7 +42,15 @@ impl OntologyFormat for Partly {
         D: DeclarationContext + 'static,
     {
         let opened = FunctionalFormat.open(input, declarations).await?;
-        Ok(opened.with_passed_over(LEFT))
+        Ok(opened.with_passed_over(FIRST))
+    }
+
+    fn passed_over<S, D>(&self, _: &Self::Items<S, D>) -> PassedOver
+    where
+        S: DocumentBytes + 'static,
+        D: DeclarationContext + 'static,
+    {
+        LATER
     }
 }
 
@@ -83,7 +93,8 @@ async fn reported(session: &SessionRegistry<LocalLoader<Partly>>) -> Vec<(String
 async fn every_session_hears_what_was_not_read() {
     let fixture = shop();
     let pool = pool(MemoryBudget::mebibytes(16));
-    let expected = [(format!("{EX}sales"), LEFT), (format!("{EX}shop"), LEFT)];
+    let all = FIRST.and(LATER);
+    let expected = [(format!("{EX}sales"), all), (format!("{EX}shop"), all)];
     let first = session(&fixture, &pool);
     assert_eq!(reported(&first).await, expected);
     assert_eq!(reported(&first).await, expected);
@@ -99,7 +110,12 @@ async fn an_opened_document_and_its_summary_say_it() {
         .build();
     let source = loader.locate(&import("sales")).await.unwrap().unwrap();
     let opened = loader.open(&source, NoDeclarations).await.unwrap();
-    assert_eq!(opened.passed_over(), LEFT);
+    let (_, mut items, passed_over) = opened.split();
+    assert_eq!(passed_over, FIRST);
+    while let Some(item) = futures_util::StreamExt::next(&mut items).await {
+        item.unwrap();
+    }
+    assert_eq!(loader.passed_over::<NoDeclarations>(&items), LATER);
     let summary = loader.summarize(&source).await.unwrap();
-    assert_eq!(summary.passed_over(), LEFT);
+    assert_eq!(summary.passed_over(), FIRST.and(LATER));
 }

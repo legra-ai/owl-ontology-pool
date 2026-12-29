@@ -8,8 +8,9 @@ mod common;
 
 use std::{fmt::Write, num::NonZeroU64};
 
-use common::{EX, Fixture, RdfFormat, TurtleSource, drain, import};
+use common::{EX, Fixture, RdfFormat, TurtleFormat, drain, import};
 use owl_ontology_pool::{LoaderError, LocalLoader, MemoryBudget, SessionRegistry};
+use owl_rdf_mapping::Limits;
 use owl_structural_model::{Axiom, FormatErrorKind, OntologyRegistry, RegistryError};
 
 const CLASSES: usize = 2_000;
@@ -36,7 +37,8 @@ async fn each_open_document_gets_its_share_of_the_memory() {
     let memory = MemoryBudget::mebibytes(16);
     for (documents, fits) in [(1, true), (64, false)] {
         let documents = NonZeroU64::new(documents).unwrap();
-        let format = RdfFormat::<TurtleSource>::default().sharing(memory, documents);
+        let share = MemoryBudget::bytes(memory.limit().get() / documents);
+        let format = RdfFormat::new(TurtleFormat).with_limits(Limits::within(share));
         let loader = LocalLoader::reading(format)
             .directory(fixture.path())
             .build();

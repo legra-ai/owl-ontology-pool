@@ -133,7 +133,7 @@ are counted apart: see [what the counters mean](memory.md#what-the-counters-mean
 | Error | Meaning | What to do |
 | --- | --- | --- |
 | `RootNotFound` | The ontology you asked for has no catalog entry, file or directory document | Check the IRI, or add a catalog entry or directory |
-| `ImportNotFound` | No catalog entry, file or directory document for an import | Add a catalog entry or directory |
+| `ImportNotFound` | No catalog entry, file or directory document for an import | Add a catalog entry or directory. If the document states where a copy is, as OWL/JSON can, the error names that place; nothing opens it |
 | `Source(AmbiguousImport)` | Several documents in your directories declare the imported IRI | Add a `VersionPin`, or a catalog entry |
 | `Source(NotFoundAmongUnreadable)` | No document declares the import, but some files could not be read | Repair the files the error names; one of them may be the missing one |
 | `ContentChanged` | A file changed after it was first loaded | Resolve again with a new registry |

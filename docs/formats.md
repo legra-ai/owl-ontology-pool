@@ -50,37 +50,58 @@ ontology would be slow and full of errors. A page that you name is read as RDFa:
 by its `file:` IRI, or because a catalog says that an import is there. So if an
 ontology in a page is not found, add the page to a catalog.
 
-## A format for a codec that gives axioms
+## The formats of the codecs
 
-This is complete, and the tests of this library use it. Copy it and change the
-reader for another codec that gives axioms. `owl_xml.rs`
-[next to it](https://github.com/legra-ai/owl-ontology-pool/tree/main/tests/common/formats)
-shows how little differs.
+Each of these has a format in its feature `format`. Take the codecs that you need:
 
-<!-- excerpt of tests/common/formats/functional.rs -->
+| Syntax | Crate | Format |
+| --- | --- | --- |
+| Functional-Style Syntax | `owl-functional-codec` | `FunctionalFormat` |
+| Manchester Syntax | `owl-manchester-codec` | `ManchesterFormat` |
+| OWL/JSON | `owl-json-codec` | `OwlJsonFormat` |
+| RDF/XML | `rdf-xml-codec` | `RdfFormat::new(RdfXmlFormat)` |
+| Turtle | `rdf-turtle-codec` | `RdfFormat::new(TurtleFormat)` |
+| N-Triples | `rdf-line-codec` | `RdfFormat::new(NTriplesFormat)` |
+| JSON-LD | `rdf-jsonld-codec` | `RdfFormat::new(JsonLdFormat)` |
+| Notation3 | `rdf-n3-codec` | `RdfFormat::new(N3Format)` |
+| RDFa | `rdf-rdfa-codec` | `RdfFormat::new(RdfaFormat)` |
+
+RDF spreads one axiom over several triples. The codec gives the triples, and
+[`RdfFormat`](https://docs.rs/owl-rdf-mapping/latest/owl_rdf_mapping/struct.RdfFormat.html)
+of `owl-rdf-mapping`, in its feature `format`, makes axioms of them.
+[The tests of this library](https://github.com/legra-ai/owl-ontology-pool/blob/main/tests/common/formats/mod.rs)
+put most of them in one tuple.
+
+A codec that gives triples implements `TripleFormat` of `owl-structural-model`, and
+one that gives axioms implements `OntologyFormat`.
+
+## A format for a codec that has none
+
+This is complete, and the tests of this library use it for OWL/XML. Copy it and
+change the reader for another codec that gives axioms.
+
+<!-- excerpt of tests/common/formats/owl_xml.rs -->
 ```rust,ignore
 use std::{num::NonZeroUsize, pin::Pin};
 
 use futures_util::{Stream, stream};
-use owl_functional_codec::{Event, FunctionalReader, Limits};
 use owl_structural_model::{
     DeclarationContext, DocumentBytes, DocumentEvent, DocumentItem, DocumentSyntax, EventItems,
     FormatError, FormatInput, ImportIri, OntologyFormat, OpenedDocument,
 };
+use owl_xml_codec::{Config, OntologyEvent as Event, OwlXmlReader};
 use tokio::io::BufReader;
 
-/// Reads OWL 2 Functional-Style Syntax.
+/// Reads OWL/XML.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct FunctionalFormat;
+pub struct OwlXmlFormat;
 
-impl FunctionalFormat {
-    const LIMITS: Limits = Limits {
-        token_bytes: NonZeroUsize::new(1 << 20).expect("1 MiB is not zero"),
-        prefixes: 4096,
-    };
+impl OwlXmlFormat {
+    const EVENT_BYTES: NonZeroUsize = NonZeroUsize::new(1 << 20).expect("1 MiB is not zero");
+    const PREFIXES: NonZeroUsize = NonZeroUsize::new(4096).expect("4096 is not zero");
 }
 
-impl OntologyFormat for FunctionalFormat {
+impl OntologyFormat for OwlXmlFormat {
     type Items<S, D>
         = EventItems<Pin<Box<dyn Stream<Item = Result<DocumentEvent, FormatError>> + Send>>>
     where
@@ -88,7 +109,7 @@ impl OntologyFormat for FunctionalFormat {
         D: DeclarationContext + 'static;
 
     fn reads(&self, syntax: DocumentSyntax) -> bool {
-        syntax == DocumentSyntax::Functional
+        syntax == DocumentSyntax::OwlXml
     }
 
     async fn open<S, D>(
@@ -100,9 +121,12 @@ impl OntologyFormat for FunctionalFormat {
         S: DocumentBytes + 'static,
         D: DeclarationContext + 'static,
     {
-        let scope = input.location().iri().clone();
+        let iri = input.location().iri().clone();
+        let config = Config::new(iri.clone(), input.held_bytes())
+            .with_state_limits(Self::EVENT_BYTES, Self::PREFIXES)
+            .with_blank_node_scope(iri);
         let bytes = BufReader::new(input.read().await?);
-        let reader = FunctionalReader::new(bytes, Self::LIMITS).with_blank_node_scope(scope);
+        let reader = OwlXmlReader::new(bytes, config);
         // Boxed, because `try_unfold` moves its state at every event.
         let events = stream::try_unfold(Box::new(reader), async |mut reader| {
             loop {
@@ -120,7 +144,7 @@ impl OntologyFormat for FunctionalFormat {
                     }
                     Some(Event::Axiom(axiom)) => DocumentEvent::Item(DocumentItem::Axiom(*axiom)),
                     Some(Event::Prefix { .. }) => continue,
-                    Some(Event::End) | None => return Ok(None),
+                    None => return Ok(None),
                 };
                 return Ok(Some((event, reader)));
             }
@@ -134,21 +158,13 @@ The codec decides the rest: which encodings it reads, how large a token may be,
 and what its errors say. Turn its error into `FormatError::decode(error)`, with
 the place in the document if the codec tells it. The pool adds the file.
 
-## A format for a codec that gives triples
-
-RDF spreads one axiom over several triples.
-[`owl-rdf-mapping`](https://crates.io/crates/owl-rdf-mapping), with its feature
-`format`, makes axioms of them: `RdfDocument` does it for the triples of any
-codec. The file
-[`rdf.rs`](https://github.com/legra-ai/owl-ontology-pool/blob/main/tests/common/formats/rdf.rs)
-is a complete example with RDF/XML, Turtle, N-Triples and JSON-LD. Another syntax,
-such as Notation3 or RDFa, is one more `TripleSource` there.
-
 ## A format that leaves something out
 
 If a format leaves out a part of the document, such as the statements of named
 graphs, it says so: `OpenedDocument::with_passed_over`, and `DocumentSummary` has
-the same function. The resolution then
+the same function. What a format only knows after the last item it says in
+`OntologyFormat::passed_over`; override it also in a format that hands the work to
+another. The resolution then
 [reports it](resolution.md#documents-that-were-not-read-completely).
 
 ## A format that reads the document twice
@@ -156,8 +172,7 @@ the same function. The resolution then
 In the Manchester syntax and in OBO a property can be declared after its use, so
 a program has to look for the declarations first. Such a format answers
 `Passes::Two` from `OntologyFormat::passes` and calls `FormatInput::read` twice.
-[`manchester.rs`](https://github.com/legra-ai/owl-ontology-pool/blob/main/tests/common/formats/manchester.rs)
-is a complete example.
+`ManchesterFormat` of `owl-manchester-codec` is an example.
 The loader opens the file again for that. If the file was changed in between, the
 result is an error of the kind `FormatErrorKind::Changed`, not a mix of the two.
 
@@ -181,11 +196,11 @@ ontologies at once sets memory aside for this and gives each open document its
 share:
 
 ```rust,ignore
-let formats = RdfFormat::<TurtleSource>::default().sharing(memory, open_documents);
+let share = MemoryBudget::bytes(memory.limit().get() / open_documents);
+let format = RdfFormat::new(TurtleFormat).with_limits(Limits::within(share));
 ```
 
-`RdfFormat` in `rdf.rs` calls `Limits::within` of `owl-rdf-mapping` with the
-share. An axiom that needs more is an error of the kind `FormatErrorKind::Limit`,
+`Limits` is a type of `owl-rdf-mapping`. An axiom that needs more is an error of the kind `FormatErrorKind::Limit`,
 never left out.
 
 ## When the RDF mapping refuses a statement
@@ -199,8 +214,15 @@ loads its imports. By default
 an error of the kind `FormatErrorKind::Refused`. With
 `MappingRefusals::Skip(tally)` refusals are counted by kind in the
 `RefusalTally` and skipped. With `MappingRefusals::Observe(observer)` each
-refused statement is handed to your `RefusalObserver` before it is skipped. You
-give this to your format, which passes it to `RdfDocument::open`.
+refused statement is handed to your `RefusalObserver` before it is skipped. Give
+one of them to `RdfFormat::with_refusals`.
+
+**Properties that nothing declares.** Many ontologies describe themselves with
+properties such as `dct:title` and declare them nowhere. `RdfFormat` can read those as
+annotation properties, with `with_undeclared_properties`. That is no rule of the W3C;
+[`owl-rdf-mapping`](https://github.com/legra-ai/owl-rdf-mapping#properties-that-nothing-declares)
+says when it does so. The pool lets every document know how its imports use such a
+property, without loading them, so give all RDF formats of a loader the same choice.
 
 **A missing import changes the meaning of statements.** Without the imports of
 FIBO's `FBC/FunctionalEntities/MarketsIndividuals.rdf`, nothing says what kind

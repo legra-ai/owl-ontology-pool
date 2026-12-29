@@ -66,6 +66,8 @@ impl<C: ContentKey, D: StubDeclarations> OntologyPool for ContentPool<C, D> {
         ))
     }
 
+    /// Reads the ontology behind `handle`. It does not report what its format
+    /// passed over: [`admit`](OntologyPool::admit) and the resolution did.
     fn items<'p, L: PoolLoader<Self>>(
         &'p self,
         loader: &'p L,

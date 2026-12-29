@@ -51,9 +51,8 @@ async fn a_scan_finds_every_fibo_ontology_under_its_name() {
     let mut missed = Vec::new();
     for ontology in scan.ontologies() {
         let summary = loader.summarize(ontology.source()).await.expect("document");
-        let (header, declared) = summary.into_parts();
-        assert_eq!(header.id(), ontology.id(), "{ontology:?}");
-        for (term, _) in declared.iter() {
+        assert_eq!(summary.header().id(), ontology.id(), "{ontology:?}");
+        for (term, _) in summary.declarations().iter() {
             declarations += 1;
             if scan.candidates_for_term(term).any(|it| it == ontology) {
                 by_namespace += 1;

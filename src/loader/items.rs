@@ -22,6 +22,11 @@ impl<S> DocumentItems<S> {
     pub(crate) fn new(items: S, location: DocumentLocation) -> Self {
         Self { items, location }
     }
+
+    /// The items of the format.
+    pub(super) const fn of_format(&self) -> &S {
+        &self.items
+    }
 }
 
 impl<S> Stream for DocumentItems<S>
