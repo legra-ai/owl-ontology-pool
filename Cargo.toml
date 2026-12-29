@@ -48,11 +48,11 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 # choose the codecs, and show how each is made into a format.
 [dev-dependencies]
 owl-functional-codec = { version = "0.0.27", features = ["format"] }
-owl-json-codec = { version = "0.0.13", features = ["format"] }
+owl-json-codec = { version = "0.0.14", features = ["format"] }
 owl-manchester-codec = { version = "0.0.32", features = ["format"] }
 owl-rdf-mapping = { version = "0.0.37", features = ["format"] }
-owl-xml-codec = "0.0.32"
-rdf-jsonld-codec = { version = "0.0.53", features = ["format"] }
+owl-xml-codec = "0.0.33"
+rdf-jsonld-codec = { version = "0.0.54", features = ["format"] }
 rdf-line-codec = { version = "0.0.41", features = ["format"] }
 rdf-turtle-codec = { version = "0.0.63", features = ["format"] }
 rdf-xml-codec = { version = "0.0.55", features = ["format"] }
