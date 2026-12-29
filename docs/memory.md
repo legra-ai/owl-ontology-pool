@@ -22,7 +22,8 @@ are items of the same stream, kept in the order the document gave them. Byte-ide
 therefore share memory wherever they are; copies that differ only in
 formatting do not.
 
-An RDF document (RDF/XML, Turtle, N-Triples, JSON-LD) decodes differently
+An RDF document (RDF/XML, Turtle, N-Triples, JSON-LD, Notation3, RDFa), a
+Manchester or an OBO document decodes differently
 depending on the declarations of its imports, so its decoded copy is kept
 under its digest *and* the identity of that declaration context
 (`ContextIdentity`: the pool numbers each distinct set of imported contents

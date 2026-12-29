@@ -5,7 +5,7 @@ use std::sync::Arc;
 use owl_ontology_pool::{LoaderError, ProjectOntologies};
 
 use super::{
-    common::{Fixture, import},
+    common::{Fixture, formats, import},
     ontology,
 };
 
@@ -13,7 +13,7 @@ use super::{
 async fn files_are_read_once_and_again_on_refresh() {
     let fixture = Fixture::new();
     ontology(&fixture, "a.ofn", "a");
-    let project = ProjectOntologies::within(fixture.path());
+    let project = ProjectOntologies::within(fixture.path(), formats());
     let shared = project.clone();
     let (first, second) = tokio::join!(project.scan(), shared.scan());
     let (first, second) = (first.unwrap(), second.unwrap());
@@ -37,7 +37,7 @@ async fn files_are_read_once_and_again_on_refresh() {
 async fn a_failed_refresh_keeps_the_earlier_result() {
     let fixture = Fixture::new();
     ontology(&fixture, "sub/a.ofn", "a");
-    let project = ProjectOntologies::within(fixture.path().join("sub"));
+    let project = ProjectOntologies::within(fixture.path().join("sub"), formats());
     project.scan().await.unwrap();
     std::fs::remove_dir_all(fixture.path().join("sub")).unwrap();
     assert!(matches!(

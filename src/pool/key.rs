@@ -5,8 +5,8 @@ use owl_structural_model::DocumentSyntax;
 use super::ContextIdentity;
 
 /// The key of one decoded copy: the content, plus the declaration context
-/// for documents whose decoding depends on it (the RDF family, in text or
-/// stored). Equal keys hold identical axioms.
+/// for documents whose decoding depends on it (RDF in every form,
+/// Manchester and OBO). Equal keys hold identical axioms.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct DecodingKey<C> {
     pub(super) content: C,
@@ -35,14 +35,11 @@ mod tests {
         let content = DocumentDigest::from_bytes([1; 32]);
         let (one, two) = (ContextIdentity::new(0), ContextIdentity::new(1));
         let key = |syntax, context| DecodingKey::new(content, syntax, context);
-        for insensitive in [
-            DocumentSyntax::Functional,
-            DocumentSyntax::OwlXml,
-            DocumentSyntax::Manchester,
-        ] {
+        for insensitive in [DocumentSyntax::Functional, DocumentSyntax::OwlXml] {
             assert_eq!(key(insensitive, one), key(insensitive, two));
         }
         for sensitive in [
+            DocumentSyntax::Manchester,
             DocumentSyntax::RdfXml,
             DocumentSyntax::JsonLd,
             DocumentSyntax::StoredGraph,

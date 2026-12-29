@@ -5,7 +5,7 @@ use owl_ontology_pool::{ProjectOntologies, ProjectScan};
 use owl_structural_model::{EntityKind, EntityKinds};
 
 use super::{
-    common::{Fixture, iri},
+    common::{Fixture, formats, iri},
     ontology, relative,
 };
 
@@ -23,7 +23,7 @@ async fn the_namespace_of_a_term_names_its_ontology() {
     ontology(&fixture, "with-hash.ofn", "shop#");
     ontology(&fixture, "slash.ofn", "stock/");
     fixture.functional("versioned.ofn", "crew", Some("crew/2/"), &[], &[]);
-    let scan = ProjectOntologies::within(fixture.path())
+    let scan = ProjectOntologies::within(fixture.path(), formats())
         .scan()
         .await
         .unwrap();
@@ -64,13 +64,13 @@ async fn the_ontologies_that_declare_a_term_are_found_whatever_they_are_called()
         "c",
         "Declaration(Class(<http://example.org/x>))\noops",
     );
-    let scan = ProjectOntologies::within(fixture.path())
+    let scan = ProjectOntologies::within(fixture.path(), formats())
         .scan()
         .await
         .unwrap();
-    let term = iri("shop#isPlayedBy");
+    let (formats, term) = (formats(), iri("shop#isPlayedBy"));
     let found: Vec<_> = scan
-        .declaring_term(&term)
+        .declaring_term(&formats, &term)
         .map(|found| {
             found
                 .ok()
@@ -89,7 +89,6 @@ async fn the_ontologies_that_declare_a_term_are_found_whatever_they_are_called()
     );
 }
 
-#[cfg(all(feature = "turtle", feature = "rdf-xml"))]
 #[tokio::test]
 async fn rdf_documents_declare_terms_by_their_type() {
     let fixture = Fixture::new();
@@ -100,7 +99,7 @@ async fn rdf_documents_declare_terms_by_their_type() {
          <http://example.org/bfo.owl> a owl:Ontology .\n\
          ex:BFO_1 a owl:DatatypeProperty . ex:BFO_2 a owl:Class , ex:Other .\n",
     );
-    let scan = ProjectOntologies::within(fixture.path())
+    let scan = ProjectOntologies::within(fixture.path(), formats())
         .scan()
         .await
         .unwrap();
@@ -112,7 +111,10 @@ async fn rdf_documents_declare_terms_by_their_type() {
         ("BFO_3", EntityKinds::empty()),
     ] {
         assert_eq!(
-            ontology.declared_kinds(&iri(term)).await.unwrap(),
+            ontology
+                .declared_kinds(&formats(), &iri(term))
+                .await
+                .unwrap(),
             kinds,
             "{term}"
         );

@@ -5,8 +5,10 @@ use futures_util::{StreamExt, stream};
 use iri_rfc3987::Iri;
 use owl_structural_model::EntityKinds;
 
+use owl_structural_model::OntologyFormat;
+
 use super::{ProjectScan, RegisteredOntology, term_namespace::TermNamespace};
-use crate::{LoaderError, loader::TermDeclarations};
+use crate::{LoaderError, loader::LocalDocument};
 
 impl RegisteredOntology {
     /// What this document declares `term` as: a class, an object property
@@ -19,8 +21,14 @@ impl RegisteredOntology {
     /// # Errors
     ///
     /// Returns [`LoaderError`] when the document cannot be read.
-    pub async fn declared_kinds(&self, term: &Iri<String>) -> Result<EntityKinds, LoaderError> {
-        TermDeclarations::read(self.source(), term).await
+    pub async fn declared_kinds(
+        &self,
+        formats: &impl OntologyFormat,
+        term: &Iri<String>,
+    ) -> Result<EntityKinds, LoaderError> {
+        LocalDocument::new(formats, self.source())
+            .declared_kinds(term)
+            .await
     }
 }
 
@@ -63,6 +71,7 @@ impl ProjectScan {
     /// see [`diagnostics`](Self::diagnostics).
     pub fn declaring_term<'a>(
         &'a self,
+        formats: &'a impl OntologyFormat,
         term: &'a Iri<String>,
     ) -> impl Stream<Item = Result<(&'a RegisteredOntology, EntityKinds), LoaderError>> + Send + 'a
     {
@@ -74,7 +83,7 @@ impl ProjectScan {
             .filter(|it| !likely.contains(it))
             .collect();
         stream::iter(likely.into_iter().chain(others)).filter_map(move |ontology| async move {
-            match ontology.declared_kinds(term).await {
+            match ontology.declared_kinds(formats, term).await {
                 Ok(kinds) if kinds.is_empty() => None,
                 Ok(kinds) => Some(Ok((ontology, kinds))),
                 Err(error) => Some(Err(error)),

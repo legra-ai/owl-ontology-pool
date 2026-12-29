@@ -1,19 +1,20 @@
 //! RDF documents are typed with the declarations of their imports closure,
 //! answered from stub facts without reloading evicted ontologies.
 
-#![cfg(all(feature = "turtle", feature = "owl-functional"))]
+#![cfg(feature = "local-files")]
 
 mod common;
 
-use common::{EX, Fixture, drain, import, iri, tiny_budget};
 use std::sync::Arc;
 
-use owl_ontology_pool::{
-    LocalLoader, MappingRefusals, RefusalKind, RefusalObserver, RefusedStatement, SessionRegistry,
+use common::{
+    EX, Fixture, FunctionalFormat, RdfFormat, TurtleSource, drain, import, iri, tiny_budget,
 };
+use owl_ontology_pool::{LoaderError, LocalLoader, SessionRegistry};
+use owl_rdf_mapping::{MappingRefusals, RefusalKind, RefusalObserver, RefusedStatement};
 use owl_structural_model::{
-    Axiom, DeclarationContext, EntityKind, OntologyHandle, OntologyPool, OntologyRegistry,
-    RegistryError, Residency,
+    Axiom, DeclarationContext, EntityKind, FormatErrorKind, OntologyHandle, OntologyPool,
+    OntologyRegistry, RegistryError, Residency,
 };
 
 /// `a` (Turtle) asserts `p` between two individuals; `b` (Functional),
@@ -90,9 +91,8 @@ async fn imported_declarations_type_the_rdf_mapping_without_loading_the_import()
 async fn without_the_import_the_assertion_is_refused() {
     let fixture = closure();
     let pool = common::pool(tiny_budget());
-    let loader = LocalLoader::builder()
+    let loader = LocalLoader::reading(common::formats())
         .directory(fixture.path())
-        .mapping_refusals(MappingRefusals::Fail)
         .build();
     let registry = SessionRegistry::builder(pool.clone(), loader).build();
     let resolution = registry.resolve(&import("a")).await.unwrap();
@@ -106,10 +106,9 @@ async fn without_the_import_the_assertion_is_refused() {
     drop(stream);
     assert!(
         matches!(
-            refused,
-            Err(RegistryError::Source(
-                owl_ontology_pool::LoaderError::Refused { .. }
-            ))
+            &refused,
+            Err(RegistryError::Source(LoaderError::Format(failure)))
+                if failure.error().kind() == FormatErrorKind::Refused
         ),
         "{refused:?}"
     );
@@ -146,9 +145,9 @@ async fn an_observer_is_told_which_term_is_undeclared_and_where() {
         ),
     );
     let noted = Arc::new(Noted::default());
-    let loader = LocalLoader::builder()
+    let turtle = RdfFormat::<TurtleSource>::with_refusals(MappingRefusals::Observe(noted.clone()));
+    let loader = LocalLoader::reading((FunctionalFormat, turtle))
         .directory(fixture.path())
-        .mapping_refusals(MappingRefusals::Observe(noted.clone()))
         .build();
     let registry = SessionRegistry::new(common::pool(tiny_budget()), loader);
     let resolution = registry.resolve(&import("a")).await.unwrap();

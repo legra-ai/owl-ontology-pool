@@ -3,7 +3,7 @@
 use owl_structural_model::{DocumentSource, ImportIri};
 
 use super::XmlCatalog;
-use crate::{LoaderError, LocalLoader, OntologyCandidate, OntologyLocator};
+use crate::{LoaderError, OntologyCandidate, OntologyLocator, loader::SyntaxSniffer};
 
 impl XmlCatalog {
     /// The document `ontology` is mapped to.
@@ -14,7 +14,7 @@ impl XmlCatalog {
         let Some(path) = self.resolve(ontology) else {
             return Ok(None);
         };
-        match LocalLoader::source_of(path).await? {
+        match SyntaxSniffer::source_of(path).await? {
             Some(source) => Ok(Some(source)),
             None => Err(LoaderError::UnknownSyntax(path.to_path_buf())),
         }

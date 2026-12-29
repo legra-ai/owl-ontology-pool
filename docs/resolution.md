@@ -33,7 +33,8 @@ permalink: /resolution/
    ([below](#adding-another-place-to-look)).
 
 The file's format is told from its extension, and for `.rdf`, `.owl` and
-`.xml` from its first bytes. See [File formats](formats.md).
+`.xml` from its first bytes. One of the [formats that you gave](formats.md) reads
+it.
 
 ## Finding the ontologies of a project
 
@@ -41,12 +42,12 @@ Most of the time you do not have to say where the ontologies are. Give the
 file you work on, and its project is searched:
 
 ```rust,ignore
-let project = ProjectOntologies::of("shop/orders.ttl".as_ref()).await?;
+let project = ProjectOntologies::of("shop/orders.ttl".as_ref(), formats).await?;
 for ontology in project.scan().await?.candidates(&import) {
     println!("{}", ontology.path().display());
 }
 // or let a loader resolve imports with it
-let loader = LocalLoader::builder().project(project.clone()).build();
+let loader = LocalLoader::reading(formats).project(project.clone()).build();
 ```
 
 **Which folder.** The project is the nearest folder above the file that
@@ -54,8 +55,12 @@ holds `.git` (a folder, or a file as in a Git worktree). Without one, it is
 the file's own folder and what is below it. Nothing else on the disk is read.
 
 **Which files.** Every file with an extension of a [known
-format](formats.md), except:
+syntax](formats.md#how-a-syntax-is-told). A file that none of your formats reads
+is listed among those that could not be read. Not searched are:
 
+- HTML pages (`.html`, `.htm`, `.xhtml`), also when you gave a format for RDFa:
+  most of them are documentation. A page that a catalog or a `file:` IRI names
+  is read;
 - what `.gitignore` files exclude, nested ones and `!` patterns included.
   Other ignore settings of Git, such as `.git/info/exclude`, do not count;
 - files and folders whose name starts with a dot;
@@ -108,7 +113,7 @@ to avoid a circular dependency. The term's own IRI then helps:
 let scan = project.scan().await?;
 // https://example.org/shop#isPlayedBy: is it an object or a data property?
 for ontology in scan.candidates_for_term(&term) {
-    println!("{}: {:?}", ontology.path().display(), ontology.declared_kinds(&term).await?);
+    println!("{}: {:?}", ontology.path().display(), ontology.declared_kinds(&formats, &term).await?);
 }
 ```
 
@@ -203,7 +208,7 @@ impl OntologyLocator for TeamLibrary {
 }
 
 let substitutions = Substitutions::default();
-let loader = LocalLoader::builder()
+let loader = LocalLoader::reading(formats)
     .project(project)
     .locator(library, substitutions.clone())
     .build();

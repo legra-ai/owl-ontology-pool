@@ -52,36 +52,42 @@ memory across registries, a reloaded document is checked against the
 content it had before, and a program that reloads the same ontology over and
 over is stopped with a clear `Thrashing` error instead of running forever.
 
-```rust,no_run
-use futures_util::StreamExt;
-use owl_ontology_pool::{InProcessPool, LocalLoader, MemoryBudget, SessionRegistry, XmlCatalog};
-use owl_structural_model::{DocumentItem, ImportIri, OntologyRegistry};
+The library contains no parser. You choose the formats, and pass them in as one
+value or as a tuple. Each is a small file in your own program that connects a
+codec of your choice: copy
+[`functional.rs`](https://github.com/legra-ai/owl-ontology-pool/blob/main/tests/common/formats/functional.rs)
+and
+[`owl_xml.rs`](https://github.com/legra-ai/owl-ontology-pool/blob/main/tests/common/formats/owl_xml.rs)
+for these two, or see [File formats](docs/formats.md) for the others.
 
-# async fn run() -> Result<(), Box<dyn std::error::Error>> {
-let pool = InProcessPool::new(MemoryBudget::mebibytes(256));
-let catalog = XmlCatalog::load("fibo/catalog-v001.xml".as_ref()).await?;
-let loader = LocalLoader::builder().catalog(catalog).build();
-let registry = SessionRegistry::builder(pool.clone(), loader).build();
+<!-- excerpt of tests/first_example.rs -->
+```rust,ignore
+async fn count_axioms(file: &Path, ontology: ImportIri) -> Result<usize, Box<dyn Error>> {
+    let formats = (FunctionalFormat, OwlXmlFormat);
+    let project = ProjectOntologies::of(file, formats).await?;
+    let loader = LocalLoader::reading(formats).project(project).build();
+    let pool = InProcessPool::new(MemoryBudget::mebibytes(256));
+    let registry = SessionRegistry::builder(pool, loader).build();
 
-let root = ImportIri::new(iri_rfc3987::Iri::parse_owned(
-    "https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Contracts/".to_owned(),
-).map_err(|(error, _)| error)?);
-let resolution = registry.resolve(&root).await?;
-for component in resolution.graph().components_in_dependency_order() {
-    for ontology in component.members() {
-        let mut items = registry.items(ontology).await?;
-        while let Some(item) = items.next().await {
-            match item? {
-                DocumentItem::OntologyAnnotation(_annotation) => {}
-                DocumentItem::Axiom(_axiom) => {}
+    let resolution = registry.resolve(&ontology).await?;
+    let mut axioms = 0;
+    for component in resolution.graph().components_in_dependency_order() {
+        for ontology in component.members() {
+            let mut items = registry.items(ontology).await?;
+            while let Some(item) = items.next().await {
+                if let DocumentItem::Axiom(_) = item? {
+                    axioms += 1;
+                }
             }
         }
     }
+    Ok(axioms)
 }
-println!("{}", pool.stats());
-# Ok(())
-# }
 ```
+
+This searches the project that `file` is in, such as its Git repository, for the
+ontology and everything it imports. An XML catalog can say where they are
+instead: `LocalLoader::reading(formats).catalog(catalog)`.
 
 ### Which file holds this ontology?
 
@@ -89,10 +95,10 @@ You can also ask that alone, without loading anything:
 
 ```rust,no_run
 use owl_ontology_pool::ProjectOntologies;
-use owl_structural_model::ImportIri;
+use owl_structural_model::{ImportIri, OntologyFormat};
 
-# async fn run(import: ImportIri) -> Result<(), Box<dyn std::error::Error>> {
-let project = ProjectOntologies::of("shop/orders.ttl".as_ref()).await?;
+# async fn run(import: ImportIri, formats: impl OntologyFormat) -> Result<(), Box<dyn std::error::Error>> {
+let project = ProjectOntologies::of("shop/orders.ttl".as_ref(), formats).await?;
 for ontology in project.scan().await?.candidates(&import) {
     println!("{}", ontology.path().display());
 }
@@ -104,16 +110,23 @@ It reads the header of every ontology file in the Git project of
 `orders.ttl`, once, and respects `.gitignore`
 ([details](docs/resolution.md#finding-the-ontologies-of-a-project)).
 
+## Formats and codecs
+
+This library depends on no codec, so it never decides which version of one you
+use. A new release of a codec needs no release of this library: update the codec
+in your own `Cargo.toml`. A syntax that this library does not know better than by
+its file extension, such as OWL/JSON, Manchester, Notation3 or RDFa, needs no
+change here either, only a format that reads it.
+
+A file in a syntax that none of your formats reads is never skipped silently.
+Opening it is `LoaderError::NoFormat`, which names the syntax and the extension,
+and a scan of a project lists the file with that error.
+
 ## Cargo features
 
-| Feature | Default | Reads |
+| Feature | Default | Gives |
 | --- | --- | --- |
-| `rdf-xml` | yes | RDF/XML (`.rdf`, `.owl`), via `rdf-xml-codec` and `owl-rdf-mapping` |
-| `turtle` | yes | Turtle (`.ttl`) and N-Triples (`.nt`), via `rdf-turtle-codec` and `owl-rdf-mapping` |
-| `json-ld` | yes | JSON-LD (`.jsonld`), via `rdf-jsonld-codec` and `owl-rdf-mapping` |
-| `owl-functional` | yes | OWL Functional-Style Syntax (`.ofn`), via `owl-functional-codec` |
-| `owl-xml` | yes | OWL/XML (`.owx`), via `owl-xml-codec` |
-| `local-files` | yes, through every format | `LocalLoader`, `ProjectOntologies`, `XmlCatalog`, `FileLocation`, `LoaderError`: ontologies read from local files |
+| `local-files` | yes | `LocalLoader`, `ProjectOntologies`, `XmlCatalog`, `FileLocation`, `LoaderError`: ontologies read from local files |
 | `byte-digest` | yes, through `local-files` | Derives `DocumentDigest` from a byte document's fingerprint (BLAKE3) |
 
 A plain dependency line gives you everything above:
@@ -124,8 +137,8 @@ owl-ontology-pool = "0.0"
 
 ### Only the pool, for your own storage
 
-If you bring your own loader (a database, a graph store) you need none of
-the file formats. Turn the defaults off:
+If you bring your own loader (a database, a graph store) you need no files at
+all. Turn the defaults off:
 
 ```toml
 owl-ontology-pool = { version = "0.0", default-features = false }

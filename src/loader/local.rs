@@ -1,24 +1,17 @@
 //! The loader over local catalogs and directories.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-#[cfg(any(
-    feature = "owl-functional",
-    feature = "owl-xml",
-    feature = "rdf-mapping"
-))]
-use owl_structural_model::DocumentSyntax;
 use owl_structural_model::{
     DeclarationContext, DeclarationFacts, DocumentSource, DocumentSummary, ImportIri,
-    NoDeclarations, OntologyLoader, OpenedDocument, SourceFingerprint,
+    OntologyFormat, OntologyLoader, OpenedDocument, SourceFingerprint,
 };
 
-#[cfg(any(feature = "owl-functional", feature = "owl-xml"))]
-use super::document_file::DocumentFile;
 use super::{
-    DocumentItems, FileLocation, LoaderError, MappingRefusals, fingerprint::FileDigests,
-    substitutions::Substitutions, summary::StreamedSummary,
+    DocumentFile, DocumentItems, FileLocation, LoaderError, LocalDocument,
+    fingerprint::FileDigests, substitutions::Substitutions,
 };
+
 use crate::{NoLocator, OntologyLocator, ProjectOntologies, XmlCatalog};
 
 /// An [`OntologyLoader`] over local files.
@@ -44,44 +37,41 @@ use crate::{NoLocator, OntologyLocator, ProjectOntologies, XmlCatalog};
 /// Unix) inode or status-change time changed since a settled digest. The RDF syntaxes type entities with the document's own
 /// declarations and those of the declaration context.
 #[derive(Debug)]
-pub struct LocalLoader<L = NoLocator> {
+pub struct LocalLoader<F, L = NoLocator> {
     catalogs: Vec<XmlCatalog>,
     // bounded: the projects and folders the caller names.
-    projects: Vec<ProjectOntologies>,
-    refusals: MappingRefusals,
+    projects: Vec<ProjectOntologies<F>>,
+    formats: F,
     digests: FileDigests,
     locator: L,
     substitutions: Substitutions,
 }
 
 /// Configures a [`LocalLoader`].
-#[derive(Debug, Default)]
-pub struct LocalLoaderBuilder<L = NoLocator> {
+#[derive(Debug)]
+pub struct LocalLoaderBuilder<F, L = NoLocator> {
     catalogs: Vec<XmlCatalog>,
-    projects: Vec<ProjectOntologies>,
-    refusals: MappingRefusals,
+    projects: Vec<ProjectOntologies<F>>,
+    formats: F,
     locator: L,
     substitutions: Substitutions,
 }
 
-impl LocalLoader {
+impl<F> LocalLoader<F> {
     /// Start configuring a loader.
     #[must_use]
-    pub fn builder() -> LocalLoaderBuilder {
-        LocalLoaderBuilder::default()
-    }
-
-    /// The source for a local file, with its syntax detected.
-    pub(crate) async fn source_of(path: &Path) -> Result<Option<DocumentSource>, LoaderError> {
-        let Some(syntax) = super::syntax::SyntaxSniffer::detect(path).await? else {
-            return Ok(None);
-        };
-        let location = FileLocation::try_from_path(path)?.location()?;
-        Ok(Some(DocumentSource::new(location, syntax)))
+    pub fn reading(formats: F) -> LocalLoaderBuilder<F> {
+        LocalLoaderBuilder {
+            catalogs: Vec::new(),
+            projects: Vec::new(),
+            formats,
+            locator: NoLocator,
+            substitutions: Substitutions::default(),
+        }
     }
 }
 
-impl<L> LocalLoader<L> {
+impl<F, L> LocalLoader<F, L> {
     pub(super) fn locator(&self) -> &L {
         &self.locator
     }
@@ -94,74 +84,12 @@ impl<L> LocalLoader<L> {
         self.catalogs.iter()
     }
 
-    pub(super) fn projects(&self) -> impl Iterator<Item = &ProjectOntologies> {
+    pub(super) fn projects(&self) -> impl Iterator<Item = &ProjectOntologies<F>> {
         self.projects.iter()
-    }
-
-    /// Decode `source` under `declarations`, which only the RDF syntaxes
-    /// consult.
-    async fn open_source<D: DeclarationContext + 'static>(
-        &self,
-        source: &DocumentSource,
-        declarations: D,
-    ) -> Result<OpenedDocument<DocumentItems>, LoaderError> {
-        let location = source.location();
-        let file = FileLocation::try_from_location(location)?;
-        let path = file.path();
-        match source.syntax() {
-            #[cfg(feature = "owl-functional")]
-            DocumentSyntax::Functional => {
-                super::functional::FunctionalDocument::open(
-                    DocumentFile::open(path, None).await?,
-                    location,
-                )
-                .await
-            }
-            #[cfg(feature = "owl-xml")]
-            DocumentSyntax::OwlXml => {
-                super::owl_xml::OwlXmlDocument::open(
-                    DocumentFile::open(path, None).await?,
-                    location,
-                )
-                .await
-            }
-            #[cfg(feature = "rdf-mapping")]
-            syntax @ (DocumentSyntax::RdfXml
-            | DocumentSyntax::Turtle
-            | DocumentSyntax::NTriples
-            | DocumentSyntax::JsonLd) => {
-                let document = super::rdf::RdfDocument::read(path, location, syntax).await?;
-                Ok(document.open(&self.refusals, declarations))
-            }
-            other => {
-                let _ = (path, &self.refusals, declarations);
-                Err(LoaderError::UnsupportedSyntax(other))
-            }
-        }
-    }
-
-    /// The header and declarations of `source`.
-    async fn summarize_source(
-        &self,
-        source: &DocumentSource,
-    ) -> Result<DocumentSummary<DeclarationFacts>, LoaderError> {
-        match source.syntax() {
-            #[cfg(feature = "rdf-mapping")]
-            syntax @ (DocumentSyntax::RdfXml
-            | DocumentSyntax::Turtle
-            | DocumentSyntax::NTriples
-            | DocumentSyntax::JsonLd) => {
-                let location = source.location();
-                let file = FileLocation::try_from_location(location)?;
-                let document = super::rdf::RdfDocument::read(file.path(), location, syntax).await?;
-                Ok(document.summary())
-            }
-            _ => StreamedSummary::of(self.open_source(source, NoDeclarations).await?).await,
-        }
     }
 }
 
-impl<L> LocalLoaderBuilder<L> {
+impl<F, L> LocalLoaderBuilder<F, L> {
     /// Ask `locator` for an import that no local place knows, instead of an
     /// earlier locator. It is not asked about `file:` IRIs.
     ///
@@ -180,11 +108,11 @@ impl<L> LocalLoaderBuilder<L> {
         self,
         locator: M,
         substitutions: Substitutions,
-    ) -> LocalLoaderBuilder<M> {
+    ) -> LocalLoaderBuilder<F, M> {
         LocalLoaderBuilder {
             catalogs: self.catalogs,
             projects: self.projects,
-            refusals: self.refusals,
+            formats: self.formats,
             locator,
             substitutions,
         }
@@ -201,34 +129,30 @@ impl<L> LocalLoaderBuilder<L> {
     /// documents under `directory`, searched recursively: the same as
     /// [`project`](Self::project) with [`ProjectOntologies::within`].
     #[must_use]
-    pub fn directory(self, directory: impl Into<PathBuf>) -> Self {
-        self.project(ProjectOntologies::within(directory))
+    pub fn directory(self, directory: impl Into<PathBuf>) -> Self
+    where
+        F: Clone,
+    {
+        let project = ProjectOntologies::within(directory, self.formats.clone());
+        self.project(project)
     }
 
     /// Resolve imports by the ontology and version IRIs declared by the
     /// documents of `project`. Clones of one [`ProjectOntologies`] share one
     /// scan, also between loaders.
     #[must_use]
-    pub fn project(mut self, project: ProjectOntologies) -> Self {
+    pub fn project(mut self, project: ProjectOntologies<F>) -> Self {
         self.projects.push(project);
-        self
-    }
-
-    /// What a refusal of the RDF mapping does; [`MappingRefusals::Fail`] by
-    /// default.
-    #[must_use]
-    pub fn mapping_refusals(mut self, refusals: MappingRefusals) -> Self {
-        self.refusals = refusals;
         self
     }
 
     /// The configured loader.
     #[must_use]
-    pub fn build(self) -> LocalLoader<L> {
+    pub fn build(self) -> LocalLoader<F, L> {
         LocalLoader {
             catalogs: self.catalogs,
             projects: self.projects,
-            refusals: self.refusals,
+            formats: self.formats,
             digests: FileDigests::default(),
             locator: self.locator,
             substitutions: self.substitutions,
@@ -236,11 +160,11 @@ impl<L> LocalLoaderBuilder<L> {
     }
 }
 
-impl<L: OntologyLocator> OntologyLoader for LocalLoader<L> {
+impl<F: OntologyFormat, L: OntologyLocator> OntologyLoader for LocalLoader<F, L> {
     type Error = LoaderError;
     type Fingerprint = SourceFingerprint;
     type Declarations = DeclarationFacts;
-    type Items<D: DeclarationContext + 'static> = DocumentItems;
+    type Items<D: DeclarationContext + 'static> = DocumentItems<F::Items<DocumentFile, D>>;
 
     async fn locate(&self, import: &ImportIri) -> Result<Option<DocumentSource>, LoaderError> {
         self.find(import).await
@@ -255,14 +179,16 @@ impl<L: OntologyLocator> OntologyLoader for LocalLoader<L> {
         &self,
         source: &DocumentSource,
     ) -> Result<DocumentSummary<DeclarationFacts>, LoaderError> {
-        self.summarize_source(source).await
+        LocalDocument::new(&self.formats, source).summarize().await
     }
 
     async fn open<D: DeclarationContext + 'static>(
         &self,
         source: &DocumentSource,
         declarations: D,
-    ) -> Result<OpenedDocument<DocumentItems>, LoaderError> {
-        self.open_source(source, declarations).await
+    ) -> Result<OpenedDocument<Self::Items<D>>, LoaderError> {
+        LocalDocument::new(&self.formats, source)
+            .open(declarations)
+            .await
     }
 }

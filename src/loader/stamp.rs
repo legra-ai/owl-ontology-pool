@@ -2,12 +2,15 @@
 
 use std::{
     fs::Metadata,
+    io,
     path::Path,
     time::{Duration, SystemTime},
 };
 
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
+
+use tokio::fs::File;
 
 use super::LoaderError;
 
@@ -33,16 +36,23 @@ impl FileStamp {
         let metadata = tokio::fs::metadata(path)
             .await
             .map_err(|error| LoaderError::io(path, error))?;
-        let modified = metadata
-            .modified()
-            .map_err(|error| LoaderError::io(path, error))?;
-        Ok(Self::from_metadata(&metadata, modified))
+        Self::from_metadata(&metadata).map_err(|error| LoaderError::io(path, error))
     }
 
-    fn from_metadata(metadata: &Metadata, modified: SystemTime) -> Self {
-        Self {
+    /// The stamp of a file that is open.
+    pub(super) async fn of_open(file: &File) -> io::Result<Self> {
+        Self::from_metadata(&file.metadata().await?)
+    }
+
+    /// The size in bytes.
+    pub(super) fn size(&self) -> u64 {
+        self.size
+    }
+
+    fn from_metadata(metadata: &Metadata) -> io::Result<Self> {
+        Ok(Self {
             size: metadata.len(),
-            modified,
+            modified: metadata.modified()?,
             #[cfg(unix)]
             identity: (
                 metadata.dev(),
@@ -50,7 +60,7 @@ impl FileStamp {
                 metadata.ctime(),
                 metadata.ctime_nsec(),
             ),
-        }
+        })
     }
 
     /// The newest change the stamp records.

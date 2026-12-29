@@ -40,7 +40,6 @@ fn functional() -> String {
     )
 }
 
-#[cfg(feature = "owl-functional")]
 #[tokio::test]
 async fn functional_syntax() {
     let fixture = Fixture::new();
@@ -48,7 +47,6 @@ async fn functional_syntax() {
     assert_eq!(root_axioms(&fixture, "x").await.len(), 3);
 }
 
-#[cfg(all(feature = "owl-functional", feature = "owl-xml"))]
 #[tokio::test]
 async fn owl_xml_matches_functional() {
     let fixture = Fixture::new();
@@ -71,7 +69,6 @@ async fn owl_xml_matches_functional() {
     );
 }
 
-#[cfg(all(feature = "owl-functional", feature = "rdf-xml"))]
 #[tokio::test]
 async fn rdf_xml_matches_functional() {
     let fixture = Fixture::new();
@@ -101,7 +98,6 @@ async fn rdf_xml_matches_functional() {
 /// ontology header. A document with two is refused when it is admitted,
 /// whichever header its syntax happens to state first, and neither name
 /// finds it: the error for both names the file.
-#[cfg(feature = "turtle")]
 #[tokio::test]
 async fn a_turtle_document_with_two_headers_is_refused() {
     for (first, second) in [("x", "y"), ("y", "x")] {
@@ -123,10 +119,10 @@ async fn a_turtle_document_with_two_headers_is_refused() {
         let failure = registry.resolve(&named).await.unwrap_err();
         assert!(
             matches!(
-                failure,
+                &failure,
                 owl_structural_model::RegistryError::Source(
-                    owl_ontology_pool::LoaderError::Header { .. }
-                )
+                    owl_ontology_pool::LoaderError::Format(document)
+                ) if document.error().kind() == owl_structural_model::FormatErrorKind::Header
             ),
             "{failure:?}"
         );
@@ -143,7 +139,6 @@ async fn a_turtle_document_with_two_headers_is_refused() {
     }
 }
 
-#[cfg(all(feature = "owl-functional", feature = "turtle"))]
 #[tokio::test]
 async fn turtle_matches_functional() {
     let fixture = Fixture::new();
@@ -164,7 +159,6 @@ async fn turtle_matches_functional() {
     );
 }
 
-#[cfg(all(feature = "owl-functional", feature = "json-ld"))]
 #[tokio::test]
 async fn json_ld_matches_functional() {
     let fixture = Fixture::new();
@@ -190,7 +184,6 @@ async fn json_ld_matches_functional() {
 }
 
 /// RDF/XML needs no `rdf:RDF` around a single node.
-#[cfg(all(feature = "owl-functional", feature = "rdf-xml"))]
 #[tokio::test]
 async fn rdf_xml_that_starts_with_the_ontology() {
     let fixture = Fixture::new();

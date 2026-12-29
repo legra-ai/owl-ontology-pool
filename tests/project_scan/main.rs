@@ -1,6 +1,6 @@
 //! Finding the ontologies of a project by reading its files.
 
-#![cfg(feature = "owl-functional")]
+#![cfg(feature = "local-files")]
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -11,7 +11,7 @@ mod folders;
 mod links;
 mod loading;
 mod locators;
-#[cfg(all(feature = "rdf-xml", feature = "turtle"))]
+mod pages;
 mod rdf;
 mod refresh;
 #[cfg(unix)]
@@ -41,7 +41,7 @@ fn relative(fixture: &Fixture, path: &Path) -> String {
 
 /// The files the project of `file` holds.
 async fn project_files(fixture: &Fixture, file: &str) -> Vec<String> {
-    let project = ProjectOntologies::of(&fixture.path().join(file)).await;
+    let project = ProjectOntologies::of(&fixture.path().join(file), common::formats()).await;
     let scan = project.expect("project").scan().await.expect("scan");
     assert_eq!(
         scan.diagnostics().len(),

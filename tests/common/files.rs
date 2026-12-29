@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use owl_ontology_pool::{InProcessPool, LocalLoader, MemoryBudget, PoolSettings, SessionRegistry};
 use tempfile::TempDir;
 
-use super::EX;
+use super::{EX, Formats, formats};
 
 /// A pool for tests: it panics on thrashing and on a pin released only by
 /// `Drop`, so no test passes with either.
@@ -59,12 +59,14 @@ impl Fixture {
     }
 
     /// A loader over this directory only.
-    pub fn loader(&self) -> LocalLoader {
-        LocalLoader::builder().directory(self.path()).build()
+    pub fn loader(&self) -> LocalLoader<Formats> {
+        LocalLoader::reading(formats())
+            .directory(self.path())
+            .build()
     }
 
     /// A registry over this directory and `pool`.
-    pub fn registry(&self, pool: &InProcessPool) -> SessionRegistry<LocalLoader> {
+    pub fn registry(&self, pool: &InProcessPool) -> SessionRegistry<LocalLoader<Formats>> {
         SessionRegistry::builder(pool.clone(), self.loader()).build()
     }
 }

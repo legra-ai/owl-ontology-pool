@@ -8,6 +8,8 @@ use std::{
 use iri_rfc3987::Iri;
 use owl_structural_model::ImportIri;
 
+use owl_structural_model::OntologyFormat;
+
 use super::{
     ProjectDiagnostic, RegisteredOntology,
     catalogs::{ProjectCatalog, ProjectCatalogs},
@@ -19,7 +21,8 @@ use crate::{
 };
 
 /// Reads the catalogs a scan has found.
-pub(super) struct CatalogReader<'a> {
+pub(super) struct CatalogReader<'a, F> {
+    formats: &'a F,
     // bounded: one path per ontology document of the project.
     known: HashSet<&'a Path>,
     /// The files looked at so far, and whether each holds an ontology.
@@ -39,8 +42,9 @@ enum Found {
     Nothing,
 }
 
-impl<'a> CatalogReader<'a> {
+impl<'a, F: OntologyFormat> CatalogReader<'a, F> {
     pub(super) fn new(
+        formats: &'a F,
         ontologies: &'a [RegisteredOntology],
         diagnostics: &'a mut Vec<ProjectDiagnostic>,
         limit: HeaderLimit,
@@ -57,6 +61,7 @@ impl<'a> CatalogReader<'a> {
             })
             .collect();
         Self {
+            formats,
             known: ontologies.iter().map(RegisteredOntology::path).collect(),
             looked_at,
             elsewhere: Vec::new(),
@@ -136,7 +141,7 @@ impl<'a> CatalogReader<'a> {
         if !exists {
             return Ok(None);
         }
-        match Scanner::read(file, self.limit).await? {
+        match Scanner::read(self.formats, file, self.limit).await? {
             Some(ontology) => Ok(Some(ontology)),
             None => {
                 let location = FileLocation::try_from_path(file)?.location()?;

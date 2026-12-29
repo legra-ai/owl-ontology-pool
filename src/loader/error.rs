@@ -2,13 +2,13 @@
 
 use std::{
     error::Error,
-    fmt::Display,
+    fmt::{self, Display},
     io,
     path::{Path, PathBuf},
 };
 
 use async_fs_io::FsError;
-use owl_structural_model::{DocumentLocation, DocumentSyntax, ImportIri};
+use owl_structural_model::{DocumentLocation, DocumentSyntax, FormatError, ImportIri};
 
 use super::HeaderLimit;
 use crate::{ProjectDiagnostic, ProjectScan};
@@ -56,9 +56,16 @@ pub enum LoaderError {
     /// A file's syntax could not be told from its name or first bytes.
     #[error("cannot tell the ontology syntax of {}", .0.display())]
     UnknownSyntax(PathBuf),
-    /// This build has no codec for the syntax.
-    #[error("no loader for {0:?} documents in this build; enable its Cargo feature")]
-    UnsupportedSyntax(DocumentSyntax),
+    /// None of the formats that the application gave reads the syntax.
+    #[error("no format for {syntax} ({extension}) was given: {}", path.display())]
+    NoFormat {
+        /// The file.
+        path: PathBuf,
+        /// Its syntax.
+        syntax: DocumentSyntax,
+        /// The extension of its name, with the dot.
+        extension: String,
+    },
     /// Several documents declare the import IRI, or a locator offers several
     /// for it, and none was pinned. The loader never chooses silently.
     #[error("{import} names several documents: {candidates:?}")]
@@ -87,7 +94,7 @@ pub enum LoaderError {
         #[source]
         source: Cause,
     },
-    /// The document declares no ontology, or more than one.
+    /// A catalog names the document, and it holds no ontology.
     #[error("{location}: {reason}")]
     Header {
         /// The document.
@@ -104,24 +111,45 @@ pub enum LoaderError {
         /// How much of it was read.
         limit: HeaderLimit,
     },
-    /// The codec rejected the document.
-    #[error("{location}: {source}")]
-    Decode {
-        /// The document.
-        location: Box<DocumentLocation>,
-        /// The codec's error.
-        #[source]
-        source: Cause,
-    },
-    /// The RDF mapping refused a candidate axiom and refusals are fatal.
-    #[error("{location}: RDF mapping refused an axiom: {source}")]
-    Refused {
-        /// The document.
-        location: Box<DocumentLocation>,
-        /// The mapper's error.
-        #[source]
-        source: Cause,
-    },
+    /// A format could not read the document.
+    #[error(transparent)]
+    Format(DocumentFailure),
+}
+
+/// A document that a format could not read, and why.
+///
+/// The message has the location, the line and the text of the codec's own
+/// error; [`error`](Self::error) tells the kind.
+#[derive(Debug)]
+pub struct DocumentFailure {
+    location: Box<DocumentLocation>,
+    error: FormatError,
+}
+
+impl DocumentFailure {
+    /// The document.
+    #[must_use]
+    pub fn location(&self) -> &DocumentLocation {
+        &self.location
+    }
+
+    /// What went wrong, and where in the document.
+    #[must_use]
+    pub fn error(&self) -> &FormatError {
+        &self.error
+    }
+}
+
+impl Display for DocumentFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}", self.location, self.error)
+    }
+}
+
+impl Error for DocumentFailure {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        self.error.source()
+    }
 }
 
 impl LoaderError {
@@ -136,6 +164,7 @@ impl LoaderError {
             | Self::Catalog { path, .. }
             | Self::CatalogTooLarge { path, .. }
             | Self::HeaderBeyondLimit { path, .. }
+            | Self::NoFormat { path, .. }
             | Self::NotARegularFile(path)
             | Self::UnknownSyntax(path) => Some(path),
             _ => None,
@@ -211,14 +240,6 @@ impl LoaderError {
         }
     }
 
-    #[cfg_attr(
-        not(any(
-            feature = "owl-functional",
-            feature = "owl-xml",
-            feature = "rdf-mapping"
-        )),
-        allow(dead_code, reason = "used by the codecs, all disabled in this build")
-    )]
     pub(crate) fn header(location: &DocumentLocation, reason: &'static str) -> Self {
         Self::Header {
             location: Box::new(location.clone()),
@@ -226,26 +247,22 @@ impl LoaderError {
         }
     }
 
-    #[cfg_attr(
-        not(any(
-            feature = "owl-functional",
-            feature = "owl-xml",
-            feature = "rdf-mapping"
-        )),
-        allow(dead_code, reason = "used by the codecs, all disabled in this build")
-    )]
-    pub(crate) fn decode(location: &DocumentLocation, source: impl Into<Cause>) -> Self {
-        Self::Decode {
-            location: Box::new(location.clone()),
-            source: source.into(),
+    pub(crate) fn no_format(path: PathBuf, syntax: DocumentSyntax) -> Self {
+        let extension = path
+            .extension()
+            .map(|extension| format!(".{}", extension.display()))
+            .unwrap_or_default();
+        Self::NoFormat {
+            path,
+            syntax,
+            extension,
         }
     }
 
-    #[cfg(feature = "rdf-mapping")]
-    pub(crate) fn refused(location: &DocumentLocation, source: impl Into<Cause>) -> Self {
-        Self::Refused {
+    pub(crate) fn format(location: &DocumentLocation, error: FormatError) -> Self {
+        Self::Format(DocumentFailure {
             location: Box::new(location.clone()),
-            source: source.into(),
-        }
+            error,
+        })
     }
 }

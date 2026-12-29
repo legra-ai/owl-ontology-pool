@@ -8,7 +8,7 @@ use owl_ontology_pool::{
 use owl_structural_model::{DocumentSource, OntologyLoader};
 
 use super::{
-    common::{EX, Fixture, import},
+    common::{EX, Fixture, formats, import},
     ontology, relative,
 };
 
@@ -32,8 +32,8 @@ fn choice(fixture: &Fixture, scan: &ProjectScan, name: &str) -> Option<String> {
 }
 
 async fn located(fixture: &Fixture, name: &str) -> Result<Option<DocumentSource>, LoaderError> {
-    let project = ProjectOntologies::within(fixture.path().join("project"));
-    let loader = LocalLoader::builder().project(project).build();
+    let project = ProjectOntologies::within(fixture.path().join("project"), formats());
+    let loader = LocalLoader::reading(formats()).project(project).build();
     loader.locate(&import(name)).await
 }
 
@@ -51,7 +51,7 @@ async fn a_catalog_adds_files_from_elsewhere() {
             ("a", "../library/b.ofn"),
         ],
     );
-    let project = ProjectOntologies::within(fixture.path().join("project"));
+    let project = ProjectOntologies::within(fixture.path().join("project"), formats());
     let scan = project.scan().await.unwrap();
     assert_eq!(scan.diagnostics().len(), 0);
     assert_eq!((scan.ontologies().len(), scan.elsewhere().len()), (1, 1));
@@ -86,7 +86,7 @@ async fn an_entry_without_a_file_is_a_diagnostic_and_the_search_goes_on() {
             ("b", "../library/b.ofn"),
         ],
     );
-    let scan = ProjectOntologies::within(fixture.path().join("project"))
+    let scan = ProjectOntologies::within(fixture.path().join("project"), formats())
         .scan()
         .await
         .unwrap();
@@ -125,7 +125,7 @@ async fn a_catalog_above_all_copies_decides_and_one_beside_a_copy_does_not() {
         Err(LoaderError::AmbiguousImport { candidates, .. }) if candidates.len() == 2
     ));
 
-    let project = ProjectOntologies::within(fixture.path().join("project"));
+    let project = ProjectOntologies::within(fixture.path().join("project"), formats());
     catalog(&fixture, "project", &[("x", "shop/archive/x.ofn")]);
     let scan = project.refresh().await.unwrap();
     assert_eq!(
@@ -177,7 +177,7 @@ async fn broken_and_circular_catalogs_do_not_stop_the_scan() {
              <uri name=\"{EX}b\" uri=\"../library/b.ofn\"/></catalog>"
         ),
     );
-    let scan = ProjectOntologies::within(fixture.path().join("project"))
+    let scan = ProjectOntologies::within(fixture.path().join("project"), formats())
         .scan()
         .await
         .unwrap();
@@ -211,7 +211,7 @@ async fn a_catalog_over_its_limit_is_a_diagnostic() {
             "project/catalog-v001.xml",
             &(text.clone() + &" ".repeat(size - text.len())),
         );
-        let project = ProjectOntologies::within(fixture.path().join("project"));
+        let project = ProjectOntologies::within(fixture.path().join("project"), formats());
         let scan = project.scan().await.unwrap();
         assert_eq!(scan.elsewhere().len(), usize::from(is_read));
         let too_large = |it| matches!(it, &ProjectDiagnostic::CatalogTooLarge { .. });

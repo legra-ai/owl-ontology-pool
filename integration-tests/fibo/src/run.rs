@@ -8,12 +8,16 @@ use std::{
 
 use futures_util::StreamExt;
 use owl_ontology_pool::{
-    ContentReport, DocumentDigest, FileLocation, InProcessPool, LocalLoader, MappingRefusals,
-    MemoryBudget, PoolSettings, PoolStats, RefusalTally, SessionRegistry, XmlCatalog,
+    ContentReport, DocumentDigest, FileLocation, InProcessPool, LocalLoader, MemoryBudget,
+    PoolSettings, PoolStats, SessionRegistry, XmlCatalog,
 };
+use owl_rdf_mapping::{MappingRefusals, RefusalTally};
 use owl_structural_model::{DocumentItem, ImportIri, OntologyRegistry};
 
-use crate::{FiboRelease, PeakRss, StubbingLoader};
+use crate::{
+    FiboRelease, PeakRss, StubbingLoader,
+    formats::{Formats, RdfFormat},
+};
 
 const FIBO_PREFIX: &str = "https://spec.edmcouncil.org/fibo/ontology/";
 
@@ -88,10 +92,15 @@ impl FiboRun {
             .await
             .map_err(|error| error.to_string())?;
         let refusals = RefusalTally::default();
-        let inner = LocalLoader::builder()
-            .catalog(catalog)
-            .mapping_refusals(MappingRefusals::Skip(refusals.clone()))
-            .build();
+        let skip = MappingRefusals::Skip(refusals.clone());
+        let formats: Formats = (
+            Default::default(),
+            Default::default(),
+            RdfFormat::with_refusals(skip.clone()),
+            RdfFormat::with_refusals(skip.clone()),
+            RdfFormat::with_refusals(skip),
+        );
+        let inner = LocalLoader::reading(formats).catalog(catalog).build();
         let stubs = config.cache.join("fibo-stubs");
         let loader = StubbingLoader::new(inner, stubs);
         let pool = InProcessPool::from_config(&PoolSettings::for_tests(config.budget));

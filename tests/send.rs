@@ -2,6 +2,8 @@
 
 #![cfg(feature = "local-files")]
 
+mod common;
+
 use futures_util::FutureExt;
 use owl_ontology_pool::{
     DocumentDigest, InProcessPool, LocalLoader, MemoryBudget, PoolPin, SessionRegistry,
@@ -17,8 +19,12 @@ fn send<T: Send>(_: &T) {}
 fn registry_and_pool_futures_are_send() {
     let iri = iri_rfc3987::Iri::parse_owned("http://example.org/a".to_owned()).unwrap();
     let pool = InProcessPool::new(MemoryBudget::mebibytes(1));
-    let loader = LocalLoader::builder().build();
-    let registry = SessionRegistry::builder(pool.clone(), LocalLoader::builder().build()).build();
+    let loader = LocalLoader::reading(common::formats()).build();
+    let registry = SessionRegistry::builder(
+        pool.clone(),
+        LocalLoader::reading(common::formats()).build(),
+    )
+    .build();
     let root = ImportIri::new(iri.clone());
     let source = DocumentSource::new(
         DocumentLocation::new(iri.clone()),

@@ -1,6 +1,10 @@
 //! Load the pinned FIBO imports closure through [`owl_ontology_pool`] with a
 //! memory budget smaller than FIBO, then read it in dependency order.
 
+/// The formats of the pool's own tests.
+#[path = "../../../tests/common/formats/mod.rs"]
+#[allow(missing_docs, reason = "an example that does not need them")]
+pub mod formats;
 mod rss;
 mod run;
 mod source;
