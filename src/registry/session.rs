@@ -2,15 +2,17 @@
 
 use std::collections::HashMap;
 
-use owl_structural_model::{DocumentSource, ImportIri, OntologyHandle};
+use owl_structural_model::{DocumentSource, ImportIri, OntologyHandle, PassedOver};
 
 use super::VersionPin;
 
-/// A resolved document: its handle and the imports its header declares.
+/// A resolved document: its handle, the imports its header declares, and what
+/// was not read of it.
 #[derive(Debug, Clone)]
 pub(super) struct Resolved<C> {
     pub(super) handle: OntologyHandle<C>,
     pub(super) imports: Vec<ImportIri>,
+    pub(super) passed_over: PassedOver,
 }
 
 /// The registry's pins: requested versions, and every import IRI already

@@ -17,7 +17,9 @@ use crate::InProcessPool;
 /// document to the pool, and condenses the closure with
 /// [`ImportGraphBuilder`](owl_structural_model::ImportGraphBuilder), which
 /// also reports
-/// [`DivergentOntology`](owl_structural_model::RegistryDiagnostic::DivergentOntology).
+/// [`DivergentOntology`](owl_structural_model::RegistryDiagnostic::DivergentOntology)
+/// and documents that were
+/// [not read completely](owl_structural_model::RegistryDiagnostic::PassedOver).
 ///
 /// Pins are session-wide: once an import IRI has resolved to a document,
 /// it resolves to that document for every later `resolve` of this registry.

@@ -39,7 +39,7 @@ futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 ignore = { version = "0.4.35", optional = true }
 iri-rfc3987 = "0.3.32"
-owl-structural-model = "2.3.52"
+owl-structural-model = "2.3.53"
 quick-xml = { version = "0.43", optional = true }
 thiserror = { version = "2", optional = true }
 tokio = { version = "1", default-features = false, features = ["sync"] }

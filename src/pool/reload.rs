@@ -78,11 +78,12 @@ impl<C: ContentKey, D: StubDeclarations> ContentPool<C, D> {
         declarations: ScopeDeclarations<D>,
     ) -> RegistryResult<L::Items<ScopeDeclarations<D>>, L::Error, C> {
         Self::verify(loader, handle).await?;
-        let (_, items) = loader
+        // A registry reports what is passed over when it admits the document.
+        let (_, items, _) = loader
             .open(handle.source(), declarations)
             .await
             .map_err(RegistryError::Source)?
-            .into_parts();
+            .split();
         Ok(items)
     }
 

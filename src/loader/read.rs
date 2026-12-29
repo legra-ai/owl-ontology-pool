@@ -53,9 +53,9 @@ impl<'a, F: OntologyFormat> LocalDocument<'a, F> {
     ) -> Result<OpenedDocument<DocumentItems<F::Items<DocumentFile, D>>>, LoaderError> {
         let input = self.input(self.file(None).await?);
         let opened = Box::pin(self.formats.open(input, declarations)).await;
-        let (header, items) = opened.map_err(|error| self.failed(error))?.into_parts();
-        let items = DocumentItems::new(items, self.source.location().clone());
-        Ok(OpenedDocument::new(header, items))
+        let opened = opened.map_err(|error| self.failed(error))?;
+        let location = self.source.location().clone();
+        Ok(opened.map_items(|items| DocumentItems::new(items, location)))
     }
 
     pub(crate) async fn summarize(&self) -> Result<DocumentSummary<DeclarationFacts>, LoaderError> {
