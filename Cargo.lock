@@ -34,9 +34,9 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "async-fs-io"
-version = "0.2.26"
+version = "0.2.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da1e2e76ca3731d2f156ce494244f88f1f83f7cadb92254ac2a6ea441e0e61ca"
+checksum = "04ae033ad15ee4b3d04ee9fa4fdd98dbfc70094c6db183407e3e61fe5bc18512"
 dependencies = [
  "fs2",
  "tempfile",
@@ -546,9 +546,9 @@ dependencies = [
 
 [[package]]
 name = "owl-manchester-codec"
-version = "0.0.28"
+version = "0.0.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8471041c42ce8a467f8cfdc3962140e161d4d8943a33eabac85f1ced69d00092"
+checksum = "593f5c01cc50629a6933c9edd729613e5b465a5315e200d25d0f978c3583222b"
 dependencies = [
  "iri-namespace",
  "iri-rfc3987",
@@ -589,9 +589,9 @@ dependencies = [
 
 [[package]]
 name = "owl-rdf-mapping"
-version = "0.0.32"
+version = "0.0.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "521b6dfac478ff33fda39c0a8aa1a1d82a72d0d629f722bde277aa3d2aff275f"
+checksum = "3e4c6ca955e3880f3d111e6596f77bf062b94c23a36a2dbabe194be19479c0be"
 dependencies = [
  "async-fs-io",
  "blake3",
@@ -730,9 +730,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-turtle-codec"
-version = "0.0.59"
+version = "0.0.61"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf38ad7fe7c766bd9f54f7847a25bda4161b0237b4fb5c0982443b4769e4514d"
+checksum = "447c6ae8977a11100fa1243935dbca2a210cdd1280e86d0ca62924bf8ef12499"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -814,9 +814,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rhusky"
-version = "2.0.21"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "947a27b5865a255f2eda5b24f03acf9d8876280237104c572bd931db12e1bfa5"
+checksum = "31f34129a4dab9b704cc6977eeb637756b949906b95348058e04d949bf631964"
 dependencies = [
  "async-fs-io",
  "tokio",

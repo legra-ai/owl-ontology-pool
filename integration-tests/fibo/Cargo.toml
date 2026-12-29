@@ -17,12 +17,12 @@ iri-rfc3987 = "0.3.32"
 nix = { version = "0.32", default-features = false, features = ["resource"] }
 owl-functional-codec = "0.0.25"
 owl-ontology-pool = { path = "../.." }
-owl-rdf-mapping = { version = "0.0.32", features = ["format"] }
+owl-rdf-mapping = { version = "0.0.33", features = ["format"] }
 owl-structural-model = { version = "2.3.52", features = ["format"] }
 owl-xml-codec = "0.0.32"
 rdf-jsonld-codec = "0.0.51"
 rdf-structural-model = "0.7.46"
-rdf-turtle-codec = "0.0.59"
+rdf-turtle-codec = "0.0.61"
 rdf-xml-codec = "0.0.54"
 tokio = { version = "1", features = ["fs", "macros", "rt"] }
 
