@@ -273,6 +273,16 @@ or several in an import cycle) and lists them imported-first; the root's
 component is last. Members of a cycle come in a fixed order (ontology IRI,
 then version IRI, then digest), the same on every machine.
 
+## Documents that were not read completely
+
+An RDF document can have named graphs beside its default graph, and a web page can
+have JSON-LD beside its RDFa. Only the default graph is the ontology. A format
+that leaves such statements out counts them, and the resolution carries a
+`PassedOver` diagnostic for each ontology with such a document. It names the
+ontology and says for example "3 statements in named graphs were not read". The
+pool keeps the count with the stub, so a session that finds the document already
+in the pool hears of it as well.
+
 ## Divergent ontologies
 
 If one closure ends up with two versions or two different contents of the

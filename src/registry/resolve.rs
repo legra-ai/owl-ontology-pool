@@ -26,6 +26,7 @@ impl<L: PoolLoader<P>, P: OntologyPool> SessionRegistry<L, P> {
         // bounded: ontologies of the closure awaiting their imports.
         let mut pending = VecDeque::from([root]);
         while let Some(importer) = pending.pop_front() {
+            builder.note_passed_over(&importer.handle, importer.passed_over);
             for import in &importer.imports {
                 let target = self.resolve_import(Some(&importer.handle), import).await?;
                 builder.add_import(&importer.handle, &target.handle)?;
@@ -73,12 +74,13 @@ impl<L: PoolLoader<P>, P: OntologyPool> SessionRegistry<L, P> {
             Some(resolved) => resolved,
             None => {
                 let admission = self.shared_pool().admit(self.own_loader(), source).await?;
-                let (pin, header) = admission.into_parts();
+                let (pin, header, passed_over) = admission.split();
                 let handle = pin.handle().clone();
                 pin.release().await.map_err(RegistryError::pool)?;
                 Resolved {
                     handle,
                     imports: header.imports().cloned().collect(),
+                    passed_over,
                 }
             }
         };

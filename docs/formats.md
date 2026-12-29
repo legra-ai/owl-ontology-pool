@@ -144,6 +144,13 @@ codec. The file
 is a complete example with RDF/XML, Turtle, N-Triples and JSON-LD. Another syntax,
 such as Notation3 or RDFa, is one more `TripleSource` there.
 
+## A format that leaves something out
+
+If a format leaves out a part of the document, such as the statements of named
+graphs, it says so: `OpenedDocument::with_passed_over`, and `DocumentSummary` has
+the same function. The resolution then
+[reports it](resolution.md#documents-that-were-not-read-completely).
+
 ## A format that reads the document twice
 
 In the Manchester syntax and in OBO a property can be declared after its use, so

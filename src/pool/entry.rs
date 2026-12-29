@@ -8,7 +8,7 @@ use std::{
     },
 };
 
-use owl_structural_model::{OntologyHeader, OntologyId};
+use owl_structural_model::{OntologyHeader, OntologyId, PassedOver};
 
 use super::{ContextIdentity, decoding::Decoding};
 
@@ -19,13 +19,21 @@ pub(super) struct Entry<D> {
     id: OntologyId,
     /// The pool's number of this content, in order of first sight.
     serial: u64,
-    /// The header and declarations recorded at admission; `None` for a
-    /// content that was only ever pinned or read by its handle.
-    summary: Option<(OntologyHeader, Arc<D>)>,
+    /// What was recorded at admission; `None` for a content that was only ever
+    /// pinned or read by its handle.
+    summary: Option<Summary<D>>,
     pins: Arc<AtomicUsize>,
     // bounded: one per distinct declaration context this content was read
     // under (one for context-insensitive syntaxes).
     decodings: HashMap<Option<ContextIdentity>, Decoding>,
+}
+
+/// What the loader's summary read of one content.
+struct Summary<D> {
+    header: OntologyHeader,
+    declarations: Arc<D>,
+    /// Kept, so that every session that admits the content hears of it.
+    passed_over: PassedOver,
 }
 
 impl<D> Entry<D> {
@@ -50,17 +58,33 @@ impl<D> Entry<D> {
 
     /// The header recorded at admission, once summarized.
     pub(super) fn header(&self) -> Option<&OntologyHeader> {
-        self.summary.as_ref().map(|(header, _)| header)
+        self.summary.as_ref().map(|summary| &summary.header)
     }
 
     /// The document's declarations, once summarized.
     pub(super) fn declarations(&self) -> Option<&Arc<D>> {
-        self.summary.as_ref().map(|(_, declarations)| declarations)
+        self.summary.as_ref().map(|summary| &summary.declarations)
+    }
+
+    /// What was not read of the document; nothing before it is summarized.
+    pub(super) fn passed_over(&self) -> PassedOver {
+        self.summary
+            .as_ref()
+            .map_or(PassedOver::NOTHING, |summary| summary.passed_over)
     }
 
     /// Record what the loader's summary read.
-    pub(super) fn summarize(&mut self, header: OntologyHeader, declarations: D) {
-        self.summary = Some((header, Arc::new(declarations)));
+    pub(super) fn summarize(
+        &mut self,
+        header: OntologyHeader,
+        declarations: D,
+        passed_over: PassedOver,
+    ) {
+        self.summary = Some(Summary {
+            header,
+            declarations: Arc::new(declarations),
+            passed_over,
+        });
     }
 
     pub(super) fn pins(&self) -> &Arc<AtomicUsize> {

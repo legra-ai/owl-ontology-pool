@@ -25,19 +25,23 @@ impl<C: ContentKey, D: StubDeclarations> ContentPool<C, D> {
         if let Some(admission) = self.admit_known(&content, &source) {
             return Ok(admission);
         }
-        let (header, declarations) = loader
+        let (header, declarations, passed_over) = loader
             .summarize(&source)
             .await
             .map_err(RegistryError::Source)?
-            .into_parts();
+            .split();
         let handle = OntologyHandle::new(header.id().clone(), content, source);
         let shared = self.shared();
         let mut state = shared.lock();
         let entry = state.entry(handle.content(), header.id());
-        entry.summarize(header.clone(), L::stub_declarations(declarations));
+        entry.summarize(
+            header.clone(),
+            L::stub_declarations(declarations),
+            passed_over,
+        );
         let pin = PoolPin::new(handle, entry.pins(), shared);
         drop(state);
-        Ok(Admission::new(pin, header))
+        Ok(Admission::new(pin, header).with_passed_over(passed_over))
     }
 
     /// Pin content the pool has already summarized.
@@ -48,12 +52,13 @@ impl<C: ContentKey, D: StubDeclarations> ContentPool<C, D> {
     ) -> Option<Admission<PoolPin<C, D>>> {
         let shared = self.shared();
         let mut state = shared.lock();
-        let header = state.get(content)?.header()?.clone();
+        let known = state.get(content)?;
+        let (header, passed_over) = (known.header()?.clone(), known.passed_over());
         state.count_deduplicated();
         let entry = state.entry(content, header.id());
         let handle = OntologyHandle::new(header.id().clone(), content.clone(), source.clone());
         let pin = PoolPin::new(handle, entry.pins(), shared);
         drop(state);
-        Some(Admission::new(pin, header))
+        Some(Admission::new(pin, header).with_passed_over(passed_over))
     }
 }
