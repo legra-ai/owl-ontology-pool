@@ -54,7 +54,8 @@ async fn data_is_passed_over_and_a_broken_file_is_a_diagnostic() {
     let fixture = Fixture::new();
     fixture.write("data.ttl", &format!("<{EX}a> <{EX}b> <{EX}c> .\n"));
     fixture.write("broken.ttl", "this is no Turtle");
-    fixture.write("manchester.omn", "Ontology: <http://example.org/m>");
+    // There is no format for this one.
+    fixture.write("notation.n3", "@prefix : <http://example.org/> .");
     fixture.write("notes.txt", "not an ontology");
     fixture.write(
         "good.ttl",
@@ -72,7 +73,7 @@ async fn data_is_passed_over_and_a_broken_file_is_a_diagnostic() {
             relative(&fixture, diagnostic.path().unwrap())
         })
         .collect();
-    assert_eq!(unread, ["broken.ttl", "manchester.omn"]);
+    assert_eq!(unread, ["broken.ttl", "notation.n3"]);
 }
 
 #[tokio::test]

@@ -50,7 +50,7 @@ impl SyntaxSniffer {
             Some("ttl") => Some(DocumentSyntax::Turtle),
             Some("nt") => Some(DocumentSyntax::NTriples),
             Some("jsonld") => Some(DocumentSyntax::JsonLd),
-            Some("owj") => Some(DocumentSyntax::OwlJson),
+            Some("owj" | "owjl") => Some(DocumentSyntax::OwlJson),
             Some("n3") => Some(DocumentSyntax::N3),
             Some("obo") => Some(DocumentSyntax::Obo),
             Some(Self::HTML | Self::HTM | Self::XHTML) => Some(DocumentSyntax::Rdfa),

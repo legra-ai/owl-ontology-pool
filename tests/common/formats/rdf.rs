@@ -1,14 +1,15 @@
 //! A complete format for codecs that give triples: `RdfFormat` is the same for
 //! all of them, and a `TripleSource` is what differs.
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 
 use futures_util::{Stream, stream};
 use iri_rfc3987::Iri;
-use owl_rdf_mapping::{MappedItems, MappingRefusals, RdfDocument};
+use owl_rdf_mapping::{Limits, MappedItems, MappingRefusals, RdfDocument};
 use owl_structural_model::{
     DeclarationContext, DeclarationFacts, DocumentBytes, DocumentSummary, DocumentSyntax,
-    EntityKinds, FormatError, FormatInput, OntologyFormat, OntologyId, OpenedDocument,
+    EntityKinds, FormatError, FormatInput, MemoryBudget, OntologyFormat, OntologyId,
+    OpenedDocument,
 };
 use rdf_jsonld_codec::{JsonLdReader, ReadOptions};
 use rdf_structural_model::{DatasetItem, GraphName, Quad, Triple};
@@ -35,6 +36,7 @@ pub trait TripleSource: Send + Sync {
 #[derive(Debug, Clone, Default)]
 pub struct RdfFormat<T> {
     refusals: MappingRefusals,
+    limits: Limits,
     source: std::marker::PhantomData<fn() -> T>,
 }
 
@@ -44,7 +46,19 @@ impl<T> RdfFormat<T> {
     pub fn with_refusals(refusals: MappingRefusals) -> Self {
         Self {
             refusals,
+            limits: Limits::default(),
             source: std::marker::PhantomData,
+        }
+    }
+
+    /// Lets the mapping use `memory` for the axioms that it makes. While a
+    /// document is read, one axiom of it is made at a time, so a program that
+    /// has `documents` open at once gives each its share.
+    pub fn sharing(self, memory: MemoryBudget, documents: NonZeroU64) -> Self {
+        let share = memory.limit().get() / documents;
+        Self {
+            limits: Limits::within(MemoryBudget::bytes(share)),
+            ..self
         }
     }
 }
@@ -70,7 +84,7 @@ impl<T: TripleSource> OntologyFormat for RdfFormat<T> {
         D: DeclarationContext + 'static,
     {
         let triples = T::triples(&mut input).await?;
-        let document = RdfDocument::read(triples, input.location()).await?;
+        let document = RdfDocument::read_within(triples, input.location(), self.limits).await?;
         Ok(document.open(&self.refusals, declarations))
     }
 
@@ -79,7 +93,7 @@ impl<T: TripleSource> OntologyFormat for RdfFormat<T> {
         mut input: FormatInput<'_, S>,
     ) -> Result<DocumentSummary<DeclarationFacts>, FormatError> {
         let triples = T::triples(&mut input).await?;
-        let document = RdfDocument::read(triples, input.location()).await?;
+        let document = RdfDocument::read_within(triples, input.location(), self.limits).await?;
         Ok(document.into_summary())
     }
 

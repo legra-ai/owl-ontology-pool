@@ -30,8 +30,17 @@ under its digest *and* the identity of that declaration context
 it is asked about, so two different sets never share a copy. The number
 means something only to the pool that issued it). Two
 registries that chose different versions of an import each get their own
-copy, and neither evicts the other's. Functional-Style and OWL/XML documents
+copy, and neither evicts the other's. Functional-Style, OWL/XML and OWL/JSON documents
 decode the same under any context and keep one copy per digest.
+
+This costs memory only when the versions differ. Measured with FIBO in Manchester
+syntax and its imports (186 ontologies):
+
+| Sessions in one pool | Axioms and annotations in memory |
+| --- | ---: |
+| One | 111 MiB |
+| Two, with the same versions | 111 MiB |
+| Two, with different versions of an ontology that 155 others import directly | 208 MiB |
 
 ## The budget
 
