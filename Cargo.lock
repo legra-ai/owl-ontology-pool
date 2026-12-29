@@ -547,9 +547,9 @@ dependencies = [
 
 [[package]]
 name = "owl-manchester-codec"
-version = "0.0.34"
+version = "0.0.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87d8d6a8970501dcba57f2bc066dfd8600f0928030effd23e56beb60f170db91"
+checksum = "e73a158b204948ac595bf955c605231bf53b7ec663c34b3139962dcbe7755acd"
 dependencies = [
  "iri-namespace",
  "iri-rfc3987",
@@ -720,9 +720,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-line-codec"
-version = "0.0.41"
+version = "0.0.42"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "988e53aa38f7ab97e668a6e16c355941058432c26a53abbfb4d16f4cc07966a6"
+checksum = "ff6ca4208e8818f4663670eabd026b74e8ade5d98fe1330a2fca742f634b0160"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
