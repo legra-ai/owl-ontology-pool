@@ -273,19 +273,15 @@ async fn annotations_are_reloaded_after_eviction() {
     fixture.write("x.ofn", &functional());
     fixture.functional("b.ofn", "b", None, &[], &["B1", "B2", "B3", "B4"]);
     // Room for either ontology, never for both.
-    let sizes = {
+    let budget = {
         let pool = common::pool(MemoryBudget::mebibytes(16));
         let registry = fixture.registry(&pool);
         for handle in handles(&registry, "x").await {
             drain_items(registry.items(&handle).await.unwrap()).await;
         }
-        pool.contents()
-            .iter()
-            .map(|c| c.size().get())
-            .max()
-            .unwrap()
+        common::one_body_budget(&pool)
     };
-    let pool = common::pool(MemoryBudget::bytes(sizes));
+    let pool = common::pool(budget);
     let registry = fixture.registry(&pool);
     let handles = handles(&registry, "x").await;
     let (b, x) = (&handles[0], &handles[1]);

@@ -53,17 +53,19 @@ permalink: /limits/
 
 ## Limits of memory
 
-The budget covers ontology annotations and axioms. A few things live outside
-it, and each is sized by something you should know about:
+The budget covers ontology annotations, axioms, and the declarations on the
+stubs. These are the things to know about it, and what lives outside it:
 
-- **Declarations on stubs.** `InProcessPool` keeps every admitted
-  ontology's declared entities in memory (`DeclarationFacts`), one entry per
+- **Declarations on stubs can be above the budget.** `InProcessPool` keeps every
+  admitted ontology's declared entities in memory (`DeclarationFacts`), one entry per
   declared entity, for as long as the pool lives. If the format reads
   [properties that nothing declares](formats.md#when-the-rdf-mapping-refuses-a-statement),
   there is also one entry per property that the document uses without a
-  declaration. They are not evicted and not counted. For a terminology with hundreds of thousands of classes, or
-  a pool with hundreds of large ontologies, this is the largest thing the
-  pool holds. `ContentPool` over a storage-backed declaration lookup does
+  declaration. They count towards the budget and are never evicted. When they alone
+  are above it, the pool goes on without keeping any ontology, and
+  `PoolStats::declarations_exceed_budget()` is true ([why](memory.md#what-a-stub-keeps)).
+  While a document's declarations are collected, their table can take up to 1.7 times
+  as much for a moment, and that is not counted. `ContentPool` over a storage-backed declaration lookup does
   not have this cost ([reuse.md](reuse.md)); `LocalLoader`, which reads
   files, has no storage to ask.
 - **One RDF document's triples while it is read.** `RdfDocument` of

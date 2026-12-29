@@ -73,18 +73,21 @@ impl<D> Entry<D> {
             .map_or(PassedOver::NOTHING, |summary| summary.passed_over)
     }
 
-    /// Record what the loader's summary read.
+    /// Record what the loader's summary read, and give back the declarations
+    /// that an earlier summary of the same content recorded.
     pub(super) fn summarize(
         &mut self,
         header: OntologyHeader,
         declarations: D,
         passed_over: PassedOver,
-    ) {
-        self.summary = Some(Summary {
-            header,
-            declarations: Arc::new(declarations),
-            passed_over,
-        });
+    ) -> Option<Arc<D>> {
+        self.summary
+            .replace(Summary {
+                header,
+                declarations: Arc::new(declarations),
+                passed_over,
+            })
+            .map(|earlier| earlier.declarations)
     }
 
     pub(super) fn pins(&self) -> &Arc<AtomicUsize> {

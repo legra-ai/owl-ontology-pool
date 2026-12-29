@@ -1,11 +1,16 @@
 //! The pool's bookkeeping, always mutated under one short-held lock.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::AtomicUsize},
+};
 
-use owl_structural_model::{ApproxBytes, DocumentItem, MemoryBudget, OntologyId};
+use owl_structural_model::{
+    ApproxBytes, DocumentItem, MemoryBudget, OntologyHeader, OntologyId, PassedOver,
+};
 
 use super::{
-    ContentKey, ContextIdentity,
+    ContentKey, ContextIdentity, StubDeclarations,
     decoding::Decoding,
     entry::Entry,
     eviction::{Candidate, EvictionPlan},
@@ -30,6 +35,8 @@ pub(super) struct PoolState<C, D> {
     scopes: HashMap<Box<[u64]>, ContextIdentity>,
     resident: ApproxBytes,
     peak: ApproxBytes,
+    /// What the stubs keep of their documents' declarations. Never evicted.
+    declarations: ApproxBytes,
     clock: u64,
     counters: Counters,
 }
@@ -41,6 +48,7 @@ impl<C: ContentKey, D> PoolState<C, D> {
             scopes: HashMap::new(),
             resident: ApproxBytes::ZERO,
             peak: ApproxBytes::ZERO,
+            declarations: ApproxBytes::ZERO,
             clock: 0,
             counters: Counters::default(),
         }
@@ -72,6 +80,17 @@ impl<C: ContentKey, D> PoolState<C, D> {
     /// The memory of every resident body now.
     pub(super) fn resident(&self) -> ApproxBytes {
         self.resident
+    }
+
+    /// The memory of every stub's declarations.
+    pub(super) fn declarations(&self) -> ApproxBytes {
+        self.declarations
+    }
+
+    /// What the declarations leave of `budget` for the bodies: nothing when
+    /// they alone are above it.
+    pub(super) fn room(&self, budget: MemoryBudget) -> MemoryBudget {
+        MemoryBudget::bytes((budget.limit() - self.declarations).get())
     }
 
     /// The decoding under `key`, marked as used now.
@@ -131,7 +150,7 @@ impl<C: ContentKey, D> PoolState<C, D> {
     /// make room. Fails, reserving nothing, when they do not fit.
     pub(super) fn reserve(&mut self, bytes: ApproxBytes, budget: MemoryBudget) -> bool {
         self.enforce(budget, bytes);
-        if self.resident + bytes > budget.limit() {
+        if self.resident + bytes > self.room(budget).limit() {
             return false;
         }
         self.resident = self.resident + bytes;
@@ -160,9 +179,10 @@ impl<C: ContentKey, D> PoolState<C, D> {
     }
 
     /// Evict least recently used, unpinned, unread decodings until
-    /// `incoming` more bytes fit the budget.
+    /// `incoming` more bytes fit what the declarations leave of the budget.
     pub(super) fn enforce(&mut self, budget: MemoryBudget, incoming: ApproxBytes) {
-        if self.resident + incoming <= budget.limit() {
+        let room = self.room(budget);
+        if self.resident + incoming <= room.limit() {
             return;
         }
         // bounded: at most every resident decoding.
@@ -184,7 +204,7 @@ impl<C: ContentKey, D> PoolState<C, D> {
                     })
             })
             .collect();
-        let plan = EvictionPlan::select(candidates, self.resident, incoming, budget);
+        let plan = EvictionPlan::select(candidates, self.resident, incoming, room);
         for key in plan.victims() {
             let freed = self
                 .entries
@@ -198,6 +218,7 @@ impl<C: ContentKey, D> PoolState<C, D> {
 
     pub(super) fn stats(&self, budget: MemoryBudget) -> PoolStats {
         PoolStats::new(budget, self.resident, self.peak, self.counters)
+            .with_declarations(self.declarations)
     }
 
     /// One report per content, in content order, summed over its decodings.
@@ -229,6 +250,30 @@ impl<C: ContentKey, D> PoolState<C, D> {
             .collect();
         reports.sort_by(|one, other| one.content().cmp(other.content()));
         reports
+    }
+}
+
+impl<C: ContentKey, D: StubDeclarations> PoolState<C, D> {
+    /// Record what the loader's summary read of `content`. Its declarations
+    /// count from now on, so bodies are evicted to make room for them.
+    pub(super) fn summarize(
+        &mut self,
+        content: &C,
+        header: OntologyHeader,
+        declarations: D,
+        passed_over: PassedOver,
+        budget: MemoryBudget,
+    ) -> Arc<AtomicUsize> {
+        let added = declarations.kept_bytes();
+        let id = header.id().clone();
+        let entry = self.entry(content, &id);
+        // Two admissions of one content at once both summarize it.
+        let earlier = entry.summarize(header, declarations, passed_over);
+        let pins = Arc::clone(entry.pins());
+        let freed = earlier.map_or(ApproxBytes::ZERO, |earlier| earlier.kept_bytes());
+        self.declarations = self.declarations + added - freed;
+        self.enforce(budget, ApproxBytes::ZERO);
+        pins
     }
 }
 

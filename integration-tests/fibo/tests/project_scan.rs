@@ -53,11 +53,12 @@ async fn a_scan_finds_every_fibo_ontology_under_its_name() {
         let summary = loader.summarize(ontology.source()).await.expect("document");
         assert_eq!(summary.header().id(), ontology.id(), "{ontology:?}");
         for (term, _) in summary.declarations().iter() {
+            let term = term.to_owned();
             declarations += 1;
-            if scan.candidates_for_term(term).any(|it| it == ontology) {
+            if scan.candidates_for_term(&term).any(|it| it == ontology) {
                 by_namespace += 1;
             } else {
-                missed.push(term.clone());
+                missed.push(term);
             }
         }
     }

@@ -33,13 +33,14 @@ impl<C: ContentKey, D: StubDeclarations> ContentPool<C, D> {
         let handle = OntologyHandle::new(header.id().clone(), content, source);
         let shared = self.shared();
         let mut state = shared.lock();
-        let entry = state.entry(handle.content(), header.id());
-        entry.summarize(
+        let pins = state.summarize(
+            handle.content(),
             header.clone(),
             L::stub_declarations(declarations),
             passed_over,
+            shared.budget(),
         );
-        let pin = PoolPin::new(handle, entry.pins(), shared);
+        let pin = PoolPin::new(handle, &pins, shared);
         drop(state);
         Ok(Admission::new(pin, header).with_passed_over(passed_over))
     }

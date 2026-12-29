@@ -65,6 +65,11 @@ Each of these has a format in its feature `format`. Take the codecs that you nee
 | JSON-LD | `rdf-jsonld-codec` | `RdfFormat::new(JsonLdFormat)` |
 | Notation3 | `rdf-n3-codec` | `RdfFormat::new(N3Format)` |
 | RDFa | `rdf-rdfa-codec` | `RdfFormat::new(RdfaFormat)` |
+| OBO | `owl-obo-codec` | `OboFormat` |
+
+An OBO document can use a relation that only one of its imports declares.
+`OboFormat` cannot ask the imports yet, so it refuses such a document with an error
+that names the relation.
 
 RDF spreads one axiom over several triples. The codec gives the triples, and
 [`RdfFormat`](https://docs.rs/owl-rdf-mapping/latest/owl_rdf_mapping/struct.RdfFormat.html)

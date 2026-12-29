@@ -63,11 +63,16 @@ async fn concurrent_first_readers_decode_once() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn in_flight_copies_never_exceed_the_budget() {
     let fixture = fixture_with(400);
-    let budget = MemoryBudget::bytes(8192);
+    let tables = common::pool(MemoryBudget::mebibytes(16));
+    let registry = fixture.registry(&tables);
+    registry.resolve(&import("big")).await.unwrap();
+    // Beside the declarations there is room for a part of the body only.
+    let tables = tables.stats().declarations();
+    let budget = MemoryBudget::bytes(tables.get() + 8192);
     let pool = common::pool(budget);
     read_concurrently(&fixture, &pool, 400).await;
     let stats = pool.stats();
-    assert!(stats.peak() <= budget.limit(), "{stats}");
+    assert!(stats.peak() + tables <= budget.limit(), "{stats}");
     assert!(
         stats.peak().get() > 0,
         "the in-flight copy was counted: {stats}"

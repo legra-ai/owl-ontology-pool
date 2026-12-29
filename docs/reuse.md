@@ -306,8 +306,9 @@ to copy it.
 - **Declarations must match the body.** What `summarize` reports as
   declared must be exactly what the body's `Declaration` axioms declare.
 - **Keep the stub's declarations small, or keep none.** What a stub keeps
-  lives as long as the pool. A table in memory is not small for a large
-  ontology; `LoaderDeclarations` keeps nothing.
+  lives as long as the pool and takes a part of its budget. If your type keeps a
+  table, tell its size with `DeclarationContext::approx_bytes`; without that it counts
+  as nothing. `LoaderDeclarations` keeps nothing.
 - **Lookups cost what your storage charges.** The scope's context asks each
   ontology of the imports closure in turn, once per IRI the decoder asks
   about. With `LoaderDeclarations`, building the context also costs one

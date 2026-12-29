@@ -111,6 +111,7 @@ pub(super) struct MemoryAtDetection {
     /// The thrashing ontology's measured size, once a read reached its end.
     pub(super) size: Option<ApproxBytes>,
     pub(super) resident: ApproxBytes,
+    pub(super) declarations: ApproxBytes,
 }
 
 impl Thrash {
@@ -126,7 +127,8 @@ impl Thrash {
     ) -> RegistryError<E, C> {
         let report = ThrashReport::new(self.reloads, self.window, self.load_time, memory.budget)
             .with_size(memory.size)
-            .with_resident(memory.resident);
+            .with_resident(memory.resident)
+            .with_declarations(memory.declarations);
         if response.panics() {
             panic!("thrashing on {ontology} ({content:?}): {report}");
         }
@@ -219,6 +221,7 @@ mod tests {
             budget: owl_structural_model::MemoryBudget::mebibytes(4),
             size: None,
             resident: owl_structural_model::ApproxBytes::ZERO,
+            declarations: owl_structural_model::ApproxBytes::ZERO,
         };
         report.raise(
             &owl_structural_model::OntologyId::anonymous(),
