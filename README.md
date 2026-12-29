@@ -53,12 +53,10 @@ content it had before, and a program that reloads the same ontology over and
 over is stopped with a clear `Thrashing` error instead of running forever.
 
 The library contains no parser. You choose the formats, and pass them in as one
-value or as a tuple. Each is a small file in your own program that connects a
-codec of your choice: copy
-[`functional.rs`](https://github.com/legra-ai/owl-ontology-pool/blob/main/tests/common/formats/functional.rs)
-and
-[`owl_xml.rs`](https://github.com/legra-ai/owl-ontology-pool/blob/main/tests/common/formats/owl_xml.rs)
-for these two, or see [File formats](docs/formats.md) for the others.
+value or as a tuple. Most codecs have one in their feature `format`, such as
+`owl-functional-codec`. For OWL/XML, copy
+[`owl_xml.rs`](https://github.com/legra-ai/owl-ontology-pool/blob/main/tests/common/formats/owl_xml.rs).
+[File formats](docs/formats.md) lists them all.
 
 <!-- excerpt of tests/first_example.rs -->
 ```rust,ignore

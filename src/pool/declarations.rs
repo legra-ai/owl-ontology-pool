@@ -4,7 +4,7 @@ use std::{fmt, sync::Arc};
 
 use iri_rfc3987::Iri;
 use owl_structural_model::{
-    DeclarationContext, DeclarationFacts, DeclarationLookupError, EntityKinds,
+    DeclarationContext, DeclarationFacts, DeclarationLookupError, EntityKinds, PropertyUse,
 };
 
 use super::StubDeclarations;
@@ -151,5 +151,16 @@ impl<D: StubDeclarations> DeclarationContext for ScopeDeclarations<D> {
             kinds = kinds.union(member.declared_kinds(entity).await?);
         }
         Ok(kinds)
+    }
+
+    async fn property_use(
+        &self,
+        property: &Iri<String>,
+    ) -> Result<PropertyUse, DeclarationLookupError> {
+        let mut usage = PropertyUse::NONE;
+        for member in self.members.iter() {
+            usage = usage.union(member.property_use(property).await?);
+        }
+        Ok(usage)
     }
 }

@@ -2,7 +2,6 @@
 
 use std::{
     env, fmt,
-    num::NonZeroU64,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -12,7 +11,7 @@ use owl_ontology_pool::{
     ContentReport, DocumentDigest, FileLocation, InProcessPool, LocalLoader, MemoryBudget,
     PoolSettings, PoolStats, SessionRegistry, XmlCatalog,
 };
-use owl_rdf_mapping::{MappingRefusals, RefusalTally};
+use owl_rdf_mapping::{Limits, MappingRefusals, RefusalTally};
 use owl_structural_model::{DocumentItem, ImportIri, OntologyRegistry};
 
 use crate::{
@@ -77,6 +76,12 @@ pub struct FiboRun {
 }
 
 impl FiboRun {
+    fn format<T: Default>(refusals: &MappingRefusals, limits: Limits) -> RdfFormat<T> {
+        RdfFormat::new(T::default())
+            .with_refusals(refusals.clone())
+            .with_limits(limits)
+    }
+
     /// Run the measurement.
     ///
     /// # Errors
@@ -94,16 +99,17 @@ impl FiboRun {
             .map_err(|error| error.to_string())?;
         let refusals = RefusalTally::default();
         let skip = MappingRefusals::Skip(refusals.clone());
-        // This run reads one ontology after the other.
-        let one = NonZeroU64::MIN;
+        // This run reads one ontology after the other, so each gets all of it.
+        let limits = Limits::within(config.budget);
         let formats: Formats = (
             Default::default(),
             Default::default(),
             Default::default(),
             Default::default(),
-            RdfFormat::with_refusals(skip.clone()).sharing(config.budget, one),
-            RdfFormat::with_refusals(skip.clone()).sharing(config.budget, one),
-            RdfFormat::with_refusals(skip).sharing(config.budget, one),
+            Self::format(&skip, limits),
+            Self::format(&skip, limits),
+            Self::format(&skip, limits),
+            Self::format(&skip, limits),
         );
         let inner = LocalLoader::reading(formats).catalog(catalog).build();
         let stubs = config.cache.join("fibo-stubs");

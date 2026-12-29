@@ -5,6 +5,7 @@ use std::{pin::Pin, sync::Arc};
 use iri_rfc3987::Iri;
 use owl_structural_model::{
     DeclarationContext, DeclarationLookupError, DocumentSource, EntityKinds, OntologyLoader,
+    PropertyUse,
 };
 
 mod sealed {
@@ -109,17 +110,22 @@ impl std::fmt::Debug for LoaderLookup {
     }
 }
 
-type Lookup<'a> =
-    Pin<Box<dyn Future<Output = Result<EntityKinds, DeclarationLookupError>> + Send + 'a>>;
+type Lookup<'a, T> = Pin<Box<dyn Future<Output = Result<T, DeclarationLookupError>> + Send + 'a>>;
 
 /// [`DeclarationContext`] behind a pointer.
 trait ErasedContext: Send + Sync {
-    fn kinds<'a>(&'a self, entity: &'a Iri<String>) -> Lookup<'a>;
+    fn kinds<'a>(&'a self, entity: &'a Iri<String>) -> Lookup<'a, EntityKinds>;
+
+    fn usage<'a>(&'a self, property: &'a Iri<String>) -> Lookup<'a, PropertyUse>;
 }
 
 impl<T: DeclarationContext> ErasedContext for T {
-    fn kinds<'a>(&'a self, entity: &'a Iri<String>) -> Lookup<'a> {
+    fn kinds<'a>(&'a self, entity: &'a Iri<String>) -> Lookup<'a, EntityKinds> {
         Box::pin(self.declared_kinds(entity))
+    }
+
+    fn usage<'a>(&'a self, property: &'a Iri<String>) -> Lookup<'a, PropertyUse> {
+        Box::pin(self.property_use(property))
     }
 }
 
@@ -129,5 +135,12 @@ impl DeclarationContext for LoaderLookup {
         entity: &Iri<String>,
     ) -> Result<EntityKinds, DeclarationLookupError> {
         self.0.kinds(entity).await
+    }
+
+    async fn property_use(
+        &self,
+        property: &Iri<String>,
+    ) -> Result<PropertyUse, DeclarationLookupError> {
+        self.0.usage(property).await
     }
 }

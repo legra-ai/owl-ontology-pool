@@ -39,7 +39,7 @@ futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 ignore = { version = "0.4.35", optional = true }
 iri-rfc3987 = "0.3.32"
-owl-structural-model = "2.3.53"
+owl-structural-model = "2.3.57"
 quick-xml = { version = "0.43", optional = true }
 thiserror = { version = "2", optional = true }
 tokio = { version = "1", default-features = false, features = ["sync"] }
@@ -47,15 +47,15 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 # No codec is a dependency of the library. The tests are an application: they
 # choose the codecs, and show how each is made into a format.
 [dev-dependencies]
-owl-functional-codec = "0.0.25"
-owl-json-codec = "0.0.11"
-owl-manchester-codec = "0.0.30"
-owl-rdf-mapping = { version = "0.0.35", features = ["format"] }
+owl-functional-codec = { version = "0.0.27", features = ["format"] }
+owl-json-codec = { version = "0.0.13", features = ["format"] }
+owl-manchester-codec = { version = "0.0.32", features = ["format"] }
+owl-rdf-mapping = { version = "0.0.37", features = ["format"] }
 owl-xml-codec = "0.0.32"
-rdf-jsonld-codec = "0.0.51"
-rdf-structural-model = "0.7.46"
-rdf-turtle-codec = "0.0.61"
-rdf-xml-codec = "0.0.54"
+rdf-jsonld-codec = { version = "0.0.53", features = ["format"] }
+rdf-line-codec = { version = "0.0.41", features = ["format"] }
+rdf-turtle-codec = { version = "0.0.63", features = ["format"] }
+rdf-xml-codec = { version = "0.0.55", features = ["format"] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }

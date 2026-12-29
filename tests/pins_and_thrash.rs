@@ -48,17 +48,17 @@ async fn release_and_drop(response: FaultResponse) {
         let loader = &loader;
         async move { loader.locate(&import(name)).await.unwrap().unwrap() }
     };
-    let (pin_a, _) = pool
+    let (pin_a, ..) = pool
         .admit(&loader, source("a").await)
         .await
         .unwrap()
-        .into_parts();
+        .split();
     let handle_a = pin_a.handle().clone();
-    let (pin_b, _) = pool
+    let (pin_b, ..) = pool
         .admit(&loader, source("b").await)
         .await
         .unwrap()
-        .into_parts();
+        .split();
     assert_eq!(
         pool.residency(&handle_a),
         Residency::Evicted,
@@ -100,7 +100,7 @@ async fn alternate_until_refused(
     let mut handles = Vec::new();
     for name in ["a", "b"] {
         let source = loader.locate(&import(name)).await.unwrap().unwrap();
-        let (pin, _) = pool.admit(&*loader, source).await.unwrap().into_parts();
+        let (pin, ..) = pool.admit(&*loader, source).await.unwrap().split();
         handles.push(pin.handle().clone());
         pin.release().await.unwrap();
     }

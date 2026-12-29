@@ -8,10 +8,13 @@ mod common;
 use std::sync::Arc;
 
 use common::{
-    EX, Fixture, FunctionalFormat, RdfFormat, TurtleSource, drain, import, iri, tiny_budget,
+    EX, Fixture, FunctionalFormat, RdfFormat, TurtleFormat, drain, import, iri, tiny_budget,
 };
 use owl_ontology_pool::{LoaderError, LocalLoader, SessionRegistry};
-use owl_rdf_mapping::{MappingRefusals, RefusalKind, RefusalObserver, RefusedStatement};
+use owl_rdf_mapping::{
+    MappingRefusals, PropertyReading, RefusalKind, RefusalObserver, RefusalTally, RefusedStatement,
+    UndeclaredProperties, UndeclaredProperty, UndeclaredPropertyObserver,
+};
 use owl_structural_model::{
     Axiom, DeclarationContext, EntityKind, FormatErrorKind, OntologyHandle, OntologyPool,
     OntologyRegistry, RegistryError, Residency,
@@ -145,7 +148,8 @@ async fn an_observer_is_told_which_term_is_undeclared_and_where() {
         ),
     );
     let noted = Arc::new(Noted::default());
-    let turtle = RdfFormat::<TurtleSource>::with_refusals(MappingRefusals::Observe(noted.clone()));
+    let turtle =
+        RdfFormat::new(TurtleFormat).with_refusals(MappingRefusals::Observe(noted.clone()));
     let loader = LocalLoader::reading((FunctionalFormat, turtle))
         .directory(fixture.path())
         .build();
@@ -325,9 +329,64 @@ async fn a_context_that_waits_types_the_rdf_mapping() {
     let opened = owl_structural_model::OntologyLoader::open(&loader, a.source(), WaitingContext)
         .await
         .unwrap();
-    let (header, axioms) = opened.into_parts();
+    let (header, axioms, _) = opened.split();
     assert_eq!(header.imports().count(), 1);
     let axioms = drain(axioms).await;
     assert_eq!(axioms.len(), 1, "{axioms:?}");
     assert!(matches!(axioms[0], Axiom::ObjectPropertyAssertion { .. }));
+}
+
+/// Keeps the properties it is told of.
+#[derive(Debug, Default)]
+struct Assumed(std::sync::Mutex<Vec<(String, u64, PropertyReading)>>);
+
+impl UndeclaredPropertyObserver for Assumed {
+    fn undeclared(&self, property: UndeclaredProperty<'_>) {
+        let name = property.property().as_str().to_owned();
+        let told = (name, property.statements(), property.reading());
+        self.0.lock().unwrap().push(told);
+    }
+}
+
+/// `a` gives an individual a property that nothing declares; `b`, which `a`
+/// imports, describes a class with it.
+#[tokio::test]
+async fn the_use_of_a_property_in_an_import_decides_without_loading_it() {
+    for (domain, read) in [("", true), (" <{EX}p> rdfs:domain <{EX}C> .\n", false)] {
+        let fixture = Fixture::new();
+        let prefixes = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n";
+        fixture.write(
+            "a.ttl",
+            &format!(
+                "{prefixes}<{EX}a> a owl:Ontology ; owl:imports <{EX}b> .\n\
+                 <{EX}x> <{EX}p> <{EX}y> .\n"
+            ),
+        );
+        let domain = domain.replace("{EX}", EX);
+        fixture.write(
+            "b.ttl",
+            &format!(
+                "{prefixes}<{EX}b> a owl:Ontology .\n\
+                 <{EX}C> a owl:Class ; <{EX}p> <{EX}y> .\n{domain}"
+            ),
+        );
+        let assumed = Arc::new(Assumed::default());
+        let format = RdfFormat::new(TurtleFormat)
+            .with_undeclared_properties(UndeclaredProperties::ReadAsAnnotation(assumed.clone()))
+            .with_refusals(MappingRefusals::Skip(RefusalTally::default()));
+        let loader = LocalLoader::reading(format)
+            .directory(fixture.path())
+            .build();
+        let pool = common::pool(tiny_budget());
+        let registry = SessionRegistry::new(pool.clone(), loader);
+        let resolution = registry.resolve(&import("a")).await.unwrap();
+        let axioms = drain(registry.items(&member(&resolution, "a")).await.unwrap()).await;
+        assert_eq!(axioms.len(), usize::from(read), "{axioms:?}");
+        let expected = (format!("{EX}p"), 1, PropertyReading::Annotation);
+        let told = assumed.0.lock().unwrap().clone();
+        assert_eq!(told, if read { vec![expected] } else { vec![] });
+        let b = member(&resolution, "b");
+        assert_eq!(pool.residency(&b), Residency::Evicted);
+    }
 }

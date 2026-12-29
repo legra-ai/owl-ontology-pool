@@ -113,7 +113,9 @@ document of the same closure is decoded under, so typing a property declared
 in an evicted import never reloads that import.
 
 For `InProcessPool` the declarations are `DeclarationFacts`: a table in
-memory with one entry per declared entity. That memory is **not part of the
+memory with one entry per declared entity, and one per property that the
+document uses without declaring it if the format reads
+[such properties](formats.md#when-the-rdf-mapping-refuses-a-statement). That memory is **not part of the
 budget** and is never evicted. It grows with the number of declarations, not
 with the axioms, and for the ontologies this pool is meant for (files you
 can open on one machine) it is small. It is still memory sized by the

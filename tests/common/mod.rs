@@ -11,7 +11,7 @@ mod formats;
 pub use files::{Fixture, OntologyText, pool};
 #[cfg(feature = "local-files")]
 #[allow(unused_imports, reason = "each test file uses a subset")]
-pub use formats::{Formats, FunctionalFormat, OwlXmlFormat, RdfFormat, TurtleSource, formats};
+pub use formats::{Formats, FunctionalFormat, OwlXmlFormat, RdfFormat, TurtleFormat, formats};
 use futures_util::{Stream, StreamExt};
 use iri_rfc3987::Iri;
 use owl_ontology_pool::MemoryBudget;

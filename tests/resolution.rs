@@ -10,7 +10,7 @@ use owl_ontology_pool::{
     FileLocation, InProcessPool, LoaderError, LocalLoader, MemoryBudget, SessionRegistry,
     VersionPin, XmlCatalog,
 };
-use owl_structural_model::{OntologyRegistry, RegistryDiagnostic, RegistryError};
+use owl_structural_model::{ImportIri, OntologyRegistry, RegistryDiagnostic, RegistryError};
 
 fn pool() -> InProcessPool {
     common::pool(MemoryBudget::mebibytes(16))
@@ -227,4 +227,33 @@ async fn a_missing_root_is_not_a_missing_import() {
         Err(RegistryError::RootNotFound { root }) => assert_eq!(*root, import("nowhere")),
         other => panic!("expected RootNotFound, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn an_import_that_is_not_found_is_named_with_the_places_its_document_states() {
+    let fixture = Fixture::new();
+    let shop = fixture.write(
+        "shop.owjl",
+        &format!(
+            "{{\"owlJson\":\"1\",\"ontology\":\"<{EX}shop>\",\
+             \"imports\":[[\"<{EX}sales>\",\"copies/sales.ofn\"]]}}\n"
+        ),
+    );
+    // It is there, and nothing opens it: a document doesn't say what to read.
+    fixture.functional("copies/sales.ofn", "sales", None, &[], &[]);
+    let loader = LocalLoader::reading(common::formats()).build();
+    let registry = SessionRegistry::builder(pool(), loader).build();
+    let root = FileLocation::try_from_path(&shop).unwrap();
+    let root = ImportIri::new(root.location().unwrap().iri().clone());
+    let error = registry.resolve(&root).await.unwrap_err();
+    assert!(
+        matches!(&error, RegistryError::ImportNotFound { import: missing, .. }
+            if **missing == import("sales")),
+        "{error:?}"
+    );
+    let message = error.to_string();
+    assert!(
+        message.contains("a copy is at copies/sales.ofn"),
+        "{message}"
+    );
 }

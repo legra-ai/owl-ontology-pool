@@ -58,8 +58,10 @@ it, and each is sized by something you should know about:
 
 - **Declarations on stubs.** `InProcessPool` keeps every admitted
   ontology's declared entities in memory (`DeclarationFacts`), one entry per
-  declared entity, for as long as the pool lives. They are not evicted and
-  not counted. For a terminology with hundreds of thousands of classes, or
+  declared entity, for as long as the pool lives. If the format reads
+  [properties that nothing declares](formats.md#when-the-rdf-mapping-refuses-a-statement),
+  there is also one entry per property that the document uses without a
+  declaration. They are not evicted and not counted. For a terminology with hundreds of thousands of classes, or
   a pool with hundreds of large ontologies, this is the largest thing the
   pool holds. `ContentPool` over a storage-backed declaration lookup does
   not have this cost ([reuse.md](reuse.md)); `LocalLoader`, which reads
@@ -117,7 +119,8 @@ list had no bound.
   types properties from the declarations of the document and of its imports
   closure. An import that is missing, or that relies on vocabulary it never
   declares (for example Dublin Core or SKOS annotation properties used
-  without a declaration), still leaves axioms refused. The same holds for
+  without a declaration), still leaves axioms refused, unless the format is told to
+  [read such properties](formats.md#when-the-rdf-mapping-refuses-a-statement). The same holds for
   an ontology's own annotations: a triple of the ontology node is an
   ontology annotation only when its property is a built-in or declared
   annotation property; otherwise it is refused like any other untyped

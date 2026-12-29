@@ -1,20 +1,17 @@
-//! Formats for the codecs, to copy: one file for each kind.
-//!
-//! `functional`, `owl_xml`, `owl_json` and `manchester` have a codec that gives
-//! axioms; `manchester` reads the document twice. `rdf` has the
-//! codecs that give triples; `owl-rdf-mapping` makes axioms of those.
+//! The formats of these tests: those of the codecs, and one to copy for a
+//! codec that has none.
 
-mod functional;
-mod manchester;
-mod owl_json;
 mod owl_xml;
-mod rdf;
 
-pub use functional::FunctionalFormat;
-pub use manchester::ManchesterFormat;
-pub use owl_json::OwlJsonFormat;
+pub use owl_functional_codec::FunctionalFormat;
+use owl_json_codec::OwlJsonFormat;
+use owl_manchester_codec::ManchesterFormat;
+pub use owl_rdf_mapping::RdfFormat;
 pub use owl_xml::OwlXmlFormat;
-pub use rdf::{JsonLdSource, RdfFormat, RdfXmlSource, TurtleSource};
+use rdf_jsonld_codec::JsonLdFormat;
+use rdf_line_codec::NTriplesFormat;
+pub use rdf_turtle_codec::TurtleFormat;
+use rdf_xml_codec::RdfXmlFormat;
 
 /// Every format of these tests as one.
 pub type Formats = (
@@ -22,9 +19,10 @@ pub type Formats = (
     OwlXmlFormat,
     OwlJsonFormat,
     ManchesterFormat,
-    RdfFormat<RdfXmlSource>,
-    RdfFormat<TurtleSource>,
-    RdfFormat<JsonLdSource>,
+    RdfFormat<RdfXmlFormat>,
+    RdfFormat<TurtleFormat>,
+    RdfFormat<NTriplesFormat>,
+    RdfFormat<JsonLdFormat>,
 );
 
 pub fn formats() -> Formats {
