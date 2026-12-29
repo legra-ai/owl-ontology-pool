@@ -16,13 +16,13 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 iri-rfc3987 = "0.3.32"
 nix = { version = "0.32", default-features = false, features = ["resource"] }
 owl-functional-codec = { version = "0.0.27", features = ["format"] }
-owl-json-codec = { version = "0.0.13", features = ["format"] }
+owl-json-codec = { version = "0.0.14", features = ["format"] }
 owl-manchester-codec = { version = "0.0.32", features = ["format"] }
 owl-ontology-pool = { path = "../.." }
 owl-rdf-mapping = { version = "0.0.37", features = ["format"] }
 owl-structural-model = { version = "2.3.57", features = ["format"] }
-owl-xml-codec = "0.0.32"
-rdf-jsonld-codec = { version = "0.0.53", features = ["format"] }
+owl-xml-codec = "0.0.33"
+rdf-jsonld-codec = { version = "0.0.54", features = ["format"] }
 rdf-line-codec = { version = "0.0.41", features = ["format"] }
 rdf-turtle-codec = { version = "0.0.63", features = ["format"] }
 rdf-xml-codec = { version = "0.0.55", features = ["format"] }
