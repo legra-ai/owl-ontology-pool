@@ -34,9 +34,9 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "async-fs-io"
-version = "0.2.27"
+version = "0.2.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04ae033ad15ee4b3d04ee9fa4fdd98dbfc70094c6db183407e3e61fe5bc18512"
+checksum = "6e901a724a9fd2aa266ab483043db8bab67a718e484e0342d6ed281580eb6563"
 dependencies = [
  "fs2",
  "tempfile",
@@ -453,9 +453,9 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "memory-budget"
-version = "0.1.41"
+version = "0.1.42"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4824d97c3ff697142c33285069d119f988a2228904b623e7a7fc55b8fb0d17e"
+checksum = "0187794d6657daed32bc65ee316bd5e0db1b1f63fe14f3b8003e3325c39bbe9c"
 dependencies = [
  "rhusky",
 ]
@@ -846,6 +846,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rmp"
+version = "0.8.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ba8be72d372b2c9b35542551678538b562e7cf86c3315773cae48dfbfe7790c"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "rmp-serde"
+version = "1.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72f81bee8c8ef9b577d1681a70ebbc962c232461e397b22c208c43c04b67a155"
+dependencies = [
+ "rmp",
+ "serde",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -981,14 +1000,14 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "sort-governor"
-version = "0.4.32"
+version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad2dd01f1ee58dcdfb39046061dd1f5c0ff2ea779284aa64474595470185d9fd"
+checksum = "a7e148e739cf5ddb15f6ceae207fc5526cb04c2bae7a614b537695ff130fcb3f"
 dependencies = [
  "async-fs-io",
- "ciborium",
  "futures-util",
  "rhusky",
+ "rmp-serde",
  "serde",
  "thiserror",
  "tokio",
@@ -1290,9 +1309,9 @@ dependencies = [
 
 [[package]]
 name = "xsd-datatypes"
-version = "0.1.0-alpha.18"
+version = "0.1.0-alpha.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2404bf7ae0db615617ae540e1953b1bec8af76bf135872933b420a1953c0920e"
+checksum = "ad121908a5d488f11da3d76d2a22ff93cfb238d0fef638d5dc15ca2e8c409acb"
 dependencies = [
  "num-bigint",
  "rhusky",
