@@ -563,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "owl-ontology-pool"
-version = "0.0.26"
+version = "0.0.27"
 dependencies = [
  "async-fs-io",
  "blake3",
