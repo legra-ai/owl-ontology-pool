@@ -15,17 +15,17 @@ publish = false
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 iri-rfc3987 = "0.3.33"
 nix = { version = "0.32", default-features = false, features = ["resource"] }
-owl-functional-codec = { version = "0.0.30", features = ["format"] }
-owl-json-codec = { version = "0.0.18", features = ["format"] }
-owl-manchester-codec = { version = "0.0.39", features = ["format"] }
+owl-functional-codec = { version = "0.0.31", features = ["format"] }
+owl-json-codec = { version = "0.0.20", features = ["format"] }
+owl-manchester-codec = { version = "0.0.41", features = ["format"] }
 owl-ontology-pool = { path = "../.." }
-owl-rdf-mapping = { version = "0.0.43", features = ["format"] }
+owl-rdf-mapping = { version = "0.0.45", features = ["format"] }
 owl-structural-model = { version = "2.3.62", features = ["format"] }
-owl-xml-codec = "0.0.37"
-rdf-jsonld-codec = { version = "0.0.57", features = ["format"] }
+owl-xml-codec = "0.0.39"
+rdf-jsonld-codec = { version = "0.0.60", features = ["format"] }
 rdf-line-codec = { version = "0.0.42", features = ["format"] }
-rdf-turtle-codec = { version = "0.0.67", features = ["format"] }
-rdf-xml-codec = { version = "0.0.59", features = ["format"] }
+rdf-turtle-codec = { version = "0.0.70", features = ["format"] }
+rdf-xml-codec = { version = "0.0.62", features = ["format"] }
 tokio = { version = "1", features = ["fs", "macros", "rt"] }
 
 [lints.rust]
