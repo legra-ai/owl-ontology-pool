@@ -47,15 +47,15 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 # No codec is a dependency of the library. The tests are an application: they
 # choose the codecs, and show how each is made into a format.
 [dev-dependencies]
-owl-functional-codec = { version = "0.0.32", features = ["format"] }
-owl-json-codec = { version = "0.0.20", features = ["format"] }
-owl-manchester-codec = { version = "0.0.42", features = ["format"] }
-owl-rdf-mapping = { version = "0.0.45", features = ["format"] }
-owl-xml-codec = "0.0.40"
+owl-functional-codec = { version = "0.0.33", features = ["format"] }
+owl-json-codec = { version = "0.0.22", features = ["format"] }
+owl-manchester-codec = { version = "0.0.43", features = ["format"] }
+owl-rdf-mapping = { version = "0.0.47", features = ["format"] }
+owl-xml-codec = "0.0.41"
 rdf-jsonld-codec = { version = "0.0.66", features = ["format"] }
 rdf-line-codec = { version = "0.0.42", features = ["format"] }
-rdf-turtle-codec = { version = "0.0.71", features = ["format"] }
-rdf-xml-codec = { version = "0.0.65", features = ["format"] }
+rdf-turtle-codec = { version = "0.0.72", features = ["format"] }
+rdf-xml-codec = { version = "0.0.66", features = ["format"] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
