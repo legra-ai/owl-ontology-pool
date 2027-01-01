@@ -756,9 +756,9 @@ dependencies = [
 
 [[package]]
 name = "owl-xml-codec"
-version = "0.0.39"
+version = "0.0.40"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0e8caaa780b9a193990bd5601e8e4d561b09a9c382e986ef9f39f6515f2eb77"
+checksum = "5cfc648026b38f418d2cd53d3503193091b0c267794c998dda1962df8ad3edba"
 dependencies = [
  "iri-namespace",
  "iri-rfc3987",
@@ -919,9 +919,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-xml-codec"
-version = "0.0.64"
+version = "0.0.65"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c5d6678a7fdb25ad9587ed17cd8329ced0a0da91ad2e9d485d54c76f3b2d45c"
+checksum = "7a181fd94a89b7c316282bd011a5772935f8770d704320b4a90b47a1482b6617"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
