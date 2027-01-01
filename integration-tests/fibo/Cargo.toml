@@ -15,9 +15,9 @@ publish = false
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 iri-rfc3987 = "0.3.33"
 nix = { version = "0.32", default-features = false, features = ["resource"] }
-owl-functional-codec = { version = "0.0.31", features = ["format"] }
+owl-functional-codec = { version = "0.0.32", features = ["format"] }
 owl-json-codec = { version = "0.0.20", features = ["format"] }
-owl-manchester-codec = { version = "0.0.41", features = ["format"] }
+owl-manchester-codec = { version = "0.0.42", features = ["format"] }
 owl-ontology-pool = { path = "../.." }
 owl-rdf-mapping = { version = "0.0.45", features = ["format"] }
 owl-structural-model = { version = "2.3.62", features = ["format"] }
