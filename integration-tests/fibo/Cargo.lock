@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "owl-ontology-pool"
-version = "0.0.28"
+version = "0.0.29"
 dependencies = [
  "async-fs-io",
  "blake3",
@@ -1447,9 +1447,9 @@ dependencies = [
 
 [[package]]
 name = "xsd-datatypes"
-version = "0.1.0-alpha.20"
+version = "0.1.0-alpha.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b01b20acfe867d9a1cc0cafe8883427e608606155077283459eace5881622e17"
+checksum = "d1b1502386a2638f1a37088bfd667db9f7d1f930323a49069e26858afa7c5bad"
 dependencies = [
  "num-bigint",
  "rhusky",
